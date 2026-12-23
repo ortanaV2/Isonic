@@ -205,6 +205,20 @@ int circuit_add_wire(Circuit *circuit, int from_x, int from_y, int to_x, int to_
    own comment in circuit.c. */
 int circuit_add_wire_raw(Circuit *circuit, int from_x, int from_y, int to_x, int to_y, WireKind kind, int layer_slot);
 void circuit_remove_wire(Circuit *circuit, int wire_id);
+/* Joins straight same-layer runs of WIRE_KIND_NORMAL wires that touch or
+   overlap into as few wires as possible. A run stays divided only where its
+   pieces meet something else: another same-layer wire's end (so 3+
+   connections), a via or an IC pin. INPUT/OUTPUT wires are never joined -
+   each one's terminal belongs to exactly one wire. Marks a joined wire
+   selected if any selected wire went into it.
+
+   Wires merely lying on top of each other aren't connected until they're
+   joined (see circuit_rebuild_nets), so joining them can connect two separate
+   nets. That only happens if at least one of the two was added, moved or
+   resized since `before`, the circuit as it was ahead of the edit; pass NULL
+   to never connect separate nets. Everything else leaves all nets as they
+   were. Rebuilds nets if anything changed. */
+void circuit_merge_wires(Circuit *circuit, const Circuit *before);
 
 /* Adds a via bridging layer_slot_a/b at (x,y) - no-ops (returns -1) if one
    already bridges that exact pair there, so circuit_add_wire's auto-via

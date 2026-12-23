@@ -674,6 +674,261 @@ void circuit_rebuild_nets(Circuit *circuit) {
     }
 }
 
+/* One WIRE_KIND_NORMAL wire as an interval on the infinite line it lies on,
+   for circuit_merge_wires. (dx,dy) is the line's direction, reduced and with
+   a canonical sign, and offset tells parallel lines apart - so two wires are
+   collinear exactly when layer_slot, dx, dy and offset all match. */
+typedef struct {
+    int wire_id;
+    int layer_slot;
+    int dx, dy;
+    long long offset;
+    int net;
+    GridPoint a, b; /* ends in line direction, a before b */
+    int changed;    /* added, moved or resized by the edit just made */
+    int selected;
+} WireRun;
+
+static int points_equal(GridPoint a, GridPoint b) {
+    return a.x == b.x && a.y == b.y;
+}
+
+/* Order of two points along a line in its canonical direction: that never
+   points left, and points down if vertical, so comparing x then y is enough. */
+static int compare_line_points(const void *pa, const void *pb) {
+    const GridPoint *a = (const GridPoint *)pa;
+    const GridPoint *b = (const GridPoint *)pb;
+    if (a->x != b->x) return (a->x > b->x) - (a->x < b->x);
+    return (a->y > b->y) - (a->y < b->y);
+}
+
+static int compare_run_line(const WireRun *a, const WireRun *b) {
+    if (a->layer_slot != b->layer_slot) return a->layer_slot - b->layer_slot;
+    if (a->dx != b->dx) return (a->dx > b->dx) - (a->dx < b->dx);
+    if (a->dy != b->dy) return (a->dy > b->dy) - (a->dy < b->dy);
+    return (a->offset > b->offset) - (a->offset < b->offset);
+}
+
+static int compare_run_position(const void *pa, const void *pb) {
+    const WireRun *a = (const WireRun *)pa;
+    const WireRun *b = (const WireRun *)pb;
+    int c = compare_run_line(a, b);
+    if (c == 0) c = compare_line_points(&a->a, &b->a);
+    return c != 0 ? c : a->wire_id - b->wire_id;
+}
+
+static int compare_run_net(const void *pa, const void *pb) {
+    const WireRun *a = (const WireRun *)pa;
+    const WireRun *b = (const WireRun *)pb;
+    int c = compare_run_line(a, b);
+    if (c == 0) c = (a->net > b->net) - (a->net < b->net);
+    return c != 0 ? c : compare_run_position(pa, pb);
+}
+
+static WireRun make_wire_run(Circuit *circuit, int wire_id, const Circuit *before) {
+    const Wire *w = &circuit->wires[wire_id];
+    WireRun r;
+    r.wire_id = wire_id;
+    r.layer_slot = w->layer_slot;
+    r.net = circuit_wire_net_root(circuit, wire_id);
+    r.a.x = w->from_x; r.a.y = w->from_y;
+    r.b.x = w->to_x; r.b.y = w->to_y;
+    if (compare_line_points(&r.a, &r.b) > 0) {
+        GridPoint t = r.a; r.a = r.b; r.b = t;
+    }
+    r.dx = r.b.x - r.a.x;
+    r.dy = r.b.y - r.a.y;
+    int g = abs(r.dx), h = abs(r.dy);
+    while (h != 0) { int t = g % h; g = h; h = t; }
+    r.dx /= g;
+    r.dy /= g;
+    r.offset = (long long)r.dx * r.a.y - (long long)r.dy * r.a.x;
+    r.selected = w->selected;
+    r.changed = 0;
+    if (before != NULL) {
+        const Wire *old = &before->wires[wire_id];
+        r.changed = !old->in_use || old->layer_slot != w->layer_slot ||
+                    old->from_x != w->from_x || old->from_y != w->from_y ||
+                    old->to_x != w->to_x || old->to_y != w->to_y;
+    }
+    return r;
+}
+
+/* True if a via or a pin that connects to layer_slot sits exactly at p. Every
+   via counts, whichever layers it bridges: sim.c's via_forces_value looks at
+   any via a wire ends on. */
+static int via_or_pin_at(const Circuit *circuit, GridPoint p, int layer_slot) {
+    int comp, pin;
+    if (circuit_find_via_at(circuit, p.x, p.y) >= 0) return 1;
+    return layer_reaches_pins(circuit, layer_slot) && circuit_find_pin_at(circuit, p.x, p.y, &comp, &pin);
+}
+
+/* Dragging one end of a wire onto its other end leaves a wire of no length:
+   invisible, but still counted as two connections at its point. Dropped
+   unless a via or pin is there, which it might be what connects. Returns how
+   many were removed. */
+static int remove_zero_length_wires(Circuit *circuit) {
+    int removed = 0;
+    for (int i = 0; i < circuit->wire_high_water; i++) {
+        Wire *w = &circuit->wires[i];
+        if (!w->in_use || w->kind != WIRE_KIND_NORMAL) continue;
+        if (w->from_x != w->to_x || w->from_y != w->to_y) continue;
+        GridPoint p = { w->from_x, w->from_y };
+        if (via_or_pin_at(circuit, p, w->layer_slot)) continue;
+        w->in_use = 0;
+        w->selected = 0;
+        removed++;
+    }
+    return removed;
+}
+
+/* Replaces runs[0..count), which together cover one gapless stretch of a
+   single line, with as few wires as possible. Returns 1 if that changed
+   anything. */
+static int merge_run_group(Circuit *circuit, const WireRun *runs, int count) {
+    static char in_group[MAX_WIRES];
+    static char run_used[MAX_WIRES];
+    static char piece_done[MAX_WIRES * 2];
+    static GridPoint cuts[MAX_WIRES * 2]; /* piece i spans cuts[i]..cuts[i + 1] */
+    int cut_count = 0;
+
+    memset(in_group, 0, sizeof(in_group));
+    for (int i = 0; i < count; i++) {
+        in_group[runs[i].wire_id] = 1;
+        cuts[cut_count++] = runs[i].a;
+        cuts[cut_count++] = runs[i].b;
+    }
+    qsort(cuts, cut_count, sizeof(GridPoint), compare_line_points);
+
+    /* keep both outer ends, and of the points in between only those where
+       something outside the group connects */
+    int kept = 1;
+    for (int i = 1; i < cut_count; i++) {
+        GridPoint p = cuts[i];
+        if (points_equal(p, cuts[kept - 1])) continue;
+        int keep = points_equal(p, cuts[cut_count - 1]);
+        for (int wi = 0; wi < circuit->wire_high_water && !keep; wi++) {
+            const Wire *w = &circuit->wires[wi];
+            if (!w->in_use || in_group[wi] || w->layer_slot != runs[0].layer_slot) continue;
+            keep = (w->from_x == p.x && w->from_y == p.y) || (w->to_x == p.x && w->to_y == p.y);
+        }
+        if (keep || via_or_pin_at(circuit, p, runs[0].layer_slot)) cuts[kept++] = p;
+    }
+    int piece_count = kept - 1;
+
+    /* a wire that already is one of the pieces stays exactly as it is */
+    memset(run_used, 0, sizeof(run_used));
+    memset(piece_done, 0, sizeof(piece_done));
+    int unchanged = 0;
+    for (int p = 0; p < piece_count; p++) {
+        for (int i = 0; i < count; i++) {
+            if (run_used[i] || !points_equal(runs[i].a, cuts[p]) || !points_equal(runs[i].b, cuts[p + 1])) continue;
+            run_used[i] = 1;
+            piece_done[p] = 1;
+            unchanged++;
+            break;
+        }
+    }
+    if (unchanged == piece_count && unchanged == count) return 0;
+
+    /* Overlapping wires with other connections in between can need more
+       pieces than there were wires. Leaving one out would break the circuit,
+       so without room for all of them the group stays unmerged. */
+    int extra = piece_count - count;
+    for (int i = 0; i < MAX_WIRES && extra > 0; i++) {
+        if (!circuit->wires[i].in_use) extra--;
+    }
+    if (extra > 0) return 0;
+
+    int next_run = 0;
+    for (int p = 0; p < piece_count; p++) {
+        int selected = 0;
+        for (int i = 0; i < count && !selected; i++) {
+            selected = runs[i].selected && compare_line_points(&runs[i].a, &cuts[p + 1]) < 0 &&
+                       compare_line_points(&cuts[p], &runs[i].b) < 0;
+        }
+        if (piece_done[p]) {
+            for (int i = 0; i < count; i++) {
+                if (points_equal(runs[i].a, cuts[p]) && points_equal(runs[i].b, cuts[p + 1]) && run_used[i]) {
+                    circuit->wires[runs[i].wire_id].selected = selected;
+                }
+            }
+            continue;
+        }
+        while (next_run < count && run_used[next_run]) next_run++;
+        int id;
+        if (next_run < count) {
+            run_used[next_run] = 1;
+            id = runs[next_run].wire_id;
+        } else {
+            id = find_free_wire_slot(circuit);
+            circuit->wire_values[id] = circuit->wire_values[runs[0].wire_id];
+            if (id + 1 > circuit->wire_high_water) circuit->wire_high_water = id + 1;
+        }
+        Wire *w = &circuit->wires[id];
+        w->in_use = 1;
+        w->from_x = cuts[p].x;
+        w->from_y = cuts[p].y;
+        w->to_x = cuts[p + 1].x;
+        w->to_y = cuts[p + 1].y;
+        w->selected = selected;
+        w->kind = WIRE_KIND_NORMAL;
+        w->input_value = 0;
+        w->layer_slot = runs[0].layer_slot;
+    }
+    for (int i = 0; i < count; i++) {
+        if (run_used[i]) continue;
+        circuit->wires[runs[i].wire_id].in_use = 0;
+        circuit->wires[runs[i].wire_id].selected = 0;
+    }
+    return 1;
+}
+
+void circuit_merge_wires(Circuit *circuit, const Circuit *before) {
+    static WireRun runs[MAX_WIRES];
+    int count = 0;
+    int changed = remove_zero_length_wires(circuit);
+
+    for (int i = 0; i < circuit->wire_high_water; i++) {
+        const Wire *w = &circuit->wires[i];
+        if (!w->in_use || w->kind != WIRE_KIND_NORMAL) continue;
+        if (w->from_x == w->to_x && w->from_y == w->to_y) continue;
+        runs[count++] = make_wire_run(circuit, i, before);
+    }
+
+    /* two overlapping wires on separate nets become one net if the edit just
+       made put them there - sorted by position, everything overlapping run i
+       directly follows it */
+    qsort(runs, count, sizeof(WireRun), compare_run_position);
+    for (int i = 0; i < count; i++) {
+        for (int j = i + 1; j < count; j++) {
+            if (compare_run_line(&runs[i], &runs[j]) != 0) break;
+            if (compare_line_points(&runs[j].a, &runs[i].b) > 0) break;
+            if (runs[i].net == runs[j].net || (!runs[i].changed && !runs[j].changed)) continue;
+            int old_net = runs[j].net;
+            for (int k = 0; k < count; k++) {
+                if (runs[k].net == old_net) runs[k].net = runs[i].net;
+            }
+        }
+    }
+
+    qsort(runs, count, sizeof(WireRun), compare_run_net);
+    int start = 0;
+    while (start < count) {
+        GridPoint end = runs[start].b;
+        int next = start + 1;
+        while (next < count && compare_run_line(&runs[start], &runs[next]) == 0 && runs[next].net == runs[start].net &&
+               compare_line_points(&runs[next].a, &end) <= 0) {
+            if (compare_line_points(&runs[next].b, &end) > 0) end = runs[next].b;
+            next++;
+        }
+        if (next - start > 1 && merge_run_group(circuit, &runs[start], next - start)) changed = 1;
+        start = next;
+    }
+
+    if (changed) circuit_rebuild_nets(circuit);
+}
+
 int circuit_pin_net_root(Circuit *circuit, int component_id, int pin_index) {
     return uf_find(circuit, GLOBAL_PIN_ID(component_id, pin_index));
 }

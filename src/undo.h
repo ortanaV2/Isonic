@@ -37,6 +37,10 @@ void undo_init(void);
    its own undo step. */
 void undo_push(const Circuit *circuit);
 
+/* The current undo step - until undo_push is called for an edit, the circuit
+   as it was before that edit. NULL if nothing was pushed yet. */
+const Circuit *undo_current(void);
+
 /* Restores the previous snapshot into *circuit. Returns 0 (circuit
    untouched) if there is nothing before the current step. */
 int undo_undo(Circuit *circuit);

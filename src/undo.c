@@ -31,6 +31,10 @@ void undo_push(const Circuit *circuit) {
     g_count = g_current + 1; /* discards any redo history past this point */
 }
 
+const Circuit *undo_current(void) {
+    return g_current >= 0 ? &g_stack[g_current] : NULL;
+}
+
 /* Wire.input_value (a switch the user set) and Component.seq_state (a
    counter's running count, a timer's phase, an EEPROM's memory-pool slot
    bookkeeping) are simulation-time "live" state, not structure - undo/redo

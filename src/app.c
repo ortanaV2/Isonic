@@ -160,6 +160,9 @@ void app_load_from_file(App *app, const char *path) {
         platform_show_error(app->window, "Could not open that file - it may not be a valid Isonic schematic.");
         return;
     }
+    /* tidies up files saved before wires were merged automatically - NULL, so
+       opening a file never changes what is connected to what */
+    circuit_merge_wires(&app->circuit, NULL);
     app_reset_transient_state(app);
     snprintf(app->current_file_path, sizeof(app->current_file_path), "%s", path);
     app->dirty = 0;

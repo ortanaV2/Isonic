@@ -9,11 +9,23 @@
 #include "eeprom_import.h"
 #include "ics/at28c64b.h"
 
+static void resync_singular_selection_ids(App *app);
+static void cancel_drag_for_circuit_swap(App *app);
+
 /* Every structural edit marks the document dirty (for the New/Open/Close
    discard-confirm prompt and autosave, see app.h) at exactly the same call
    sites this project's undo snapshots already use - "everything that would
-   be lost by discarding" and "everything undo tracks" are the same set. */
+   be lost by discarding" and "everything undo tracks" are the same set.
+
+   For the same reason this is where wires get merged: once per finished edit,
+   whichever kind it was, and as part of its undo step. Merging can change
+   which wire is in which slot, so callers must not hold on to wire ids across
+   this call - and a drag still in progress (Delete pressed while the mouse
+   button is down) ends here, since it does hold on to them. */
 static void push_undo(App *app) {
+    cancel_drag_for_circuit_swap(app);
+    circuit_merge_wires(&app->circuit, undo_current());
+    resync_singular_selection_ids(app);
     undo_push(&app->circuit);
     app->dirty = 1;
 }
@@ -1832,10 +1844,10 @@ static void finish_drag(App *app) {
         else if (app->drag_click_section_id >= 0) select_section(app, app->drag_click_section_id);
         else if (app->drag_click_text_label_id >= 0) select_text_label(app, app->drag_click_text_label_id);
     }
-    if (app->drag_moved) push_undo(app);
     clear_wire_node_marks(app);
     app->drag_kind = DRAG_NONE;
     app->drag_attach_count = 0;
+    if (app->drag_moved) push_undo(app);
 }
 
 /* A drag in progress (drag_wire_id, drag_attach_wire_id[], drag_node_wire_id[],

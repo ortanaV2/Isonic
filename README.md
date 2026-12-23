@@ -42,6 +42,9 @@ tool.
 - **Multi-layer routing** — organize wiring across any number of named,
   colored layers (with GND/POWER roles), connected with vias where they need
   to cross.
+- **Self-tidying wires** — straight wires on the same layer that touch or
+  overlap merge into one. A connection point only stays where three or more
+  connections, a via, or an IC pin need it.
 - **EEPROM programming** — an AT28C64B's memory can be viewed and edited
   directly, byte by byte, through a "Manage Data" panel, without wiring up
   its address/data/control pins, or filled from a text file.
