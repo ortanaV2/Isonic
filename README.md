@@ -68,8 +68,8 @@ build artifacts.
 ## Files
 
 Schematics save as `.isonic` files — a plain-text, versioned `key=value`
-format that's safe to diff or read by hand. Settings (autosave interval,
-Layers panel corner, keybinds) persist to `%APPDATA%\Isonic\settings.ini`,
+format that's safe to diff or read by hand. Settings (color theme, autosave
+interval, Layers panel corner, keybinds) persist to `%APPDATA%\Isonic\settings.ini`,
 independent of any schematic file.
 
 ## Controls
@@ -92,7 +92,8 @@ independent of any schematic file.
 - **Double middle-click** — reset the camera to its default position/zoom
 - **Shift (hold)** — preview all layers at once; **Ctrl+Shift** toggles that
   preview locked on/off
-- **Delete / Backspace** — delete the current selection
+- **Delete / Backspace** — delete the current selection, or whatever is under
+  the cursor if nothing is selected
 - **Escape** — cancel the current action, close an open popup, or drop the
   selection
 - **Ctrl+S** — save (falls through to Save As if the schematic has no path yet)
@@ -122,8 +123,11 @@ start placing it:
 
 - **File** — New Schematic, New Window, Open File, Import Schematic, Save,
   Save As, Close Window (prompts to save unsaved changes first)
-- **Settings** — autosave frequency, Layers panel corner, and keybind
-  rebinding, with Save and Reset Default
+- **Settings** — color theme, autosave frequency, Layers panel corner, and
+  keybind rebinding, with Save (lit while there are unsaved changes) and Reset
+  Default. **Isonic** is the standard dark gray theme, **EDA** a black canvas
+  with the same hues tuned to look like a PCB editor. The theme only changes how
+  layer colors are displayed, never what is saved in a schematic
 - **Section-Labeling / Text Label** — a separate group to the right of
   Components, for framing and annotating a schematic rather than building
   it; see "Annotations" below

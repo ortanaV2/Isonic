@@ -3,6 +3,7 @@
 #include <string.h>
 #include "layer_panel.h"
 #include "text_util.h"
+#include "theme.h"
 
 /* Column layout, left to right within a row:
    [pad] swatch [gap] number [gap] name (flexible) [gap] up|down|delete [pad]
@@ -36,33 +37,30 @@
 
 #define CLOSE_X_THICKNESS 1.8f  /* matches data_editor.c's own close-X stroke weight exactly */
 
-/* Every color below is copied verbatim from data_editor.c rather than
-   shared through a header - deliberately duplicated (same reasoning as
-   render.c's SELECTION_COLOR elsewhere) so the two panels' palettes can
-   never silently drift apart from whichever one happens to get edited
-   first, while still not forcing a shared-constants header for a handful of
-   colors. An ordinary row is NOT given its own (lighter) background fill -
-   same hierarchy data_editor.c uses, where only individual interactive
-   boxes get a fill and the rest of a row sits directly on the panel's own
-   BG_COLOR - except the active layer's row, which does (see
-   ROW_BG_ACTIVE below). */
-static const SDL_Color BG_COLOR = { 32, 32, 36, 255 }; /* #202024, opaque - matches data_editor.c/settings_panel.c */
-static const SDL_Color BORDER_COLOR = { 20, 20, 22, 255 };
-static const SDL_Color HEADER_COLOR = { 190, 190, 196, 255 };
-static const SDL_Color TEXT_COLOR = { 225, 225, 230, 255 };          /* == data_editor's BIT_TEXT_COLOR */
-static const SDL_Color DIM_TEXT_COLOR = { 140, 140, 146, 255 };      /* == data_editor's ADDR_COLOR */
-static const SDL_Color BUTTON_BG = { 50, 50, 56, 255 };              /* == data_editor's BIT_BG */
-static const SDL_Color BUTTON_BG_HOVER = { 64, 64, 72, 255 };        /* == data_editor's BIT_BG_HOVER */
-static const SDL_Color BUTTON_BG_DISABLED = { 38, 38, 42, 255 };
-static const SDL_Color BUTTON_ICON_COLOR = { 225, 225, 230, 255 };
-static const SDL_Color BUTTON_ICON_DISABLED_COLOR = { 90, 90, 96, 255 };
+/* Colors come from the current theme, the same fields data_editor.c uses so
+   the two panels always match. An ordinary row is NOT given its own
+   (lighter) background fill - same hierarchy data_editor.c uses, where only
+   individual interactive boxes get a fill and the rest of a row sits directly
+   on the panel's own BG_COLOR - except the active layer's row, which does
+   (see ROW_BG_ACTIVE below). */
+#define BG_COLOR (theme_current()->panel_bg)
+#define BORDER_COLOR (theme_current()->panel_border)
+#define HEADER_COLOR (theme_current()->header_text)
+#define TEXT_COLOR (theme_current()->text)          /* == data_editor's BIT_TEXT_COLOR */
+#define DIM_TEXT_COLOR (theme_current()->text_dim)      /* == data_editor's ADDR_COLOR */
+#define BUTTON_BG (theme_current()->button)              /* == data_editor's BIT_BG */
+#define BUTTON_BG_HOVER (theme_current()->button_hover)        /* == data_editor's BIT_BG_HOVER */
+#define BUTTON_BG_DISABLED (theme_current()->button_disabled)
+#define BUTTON_ICON_COLOR (theme_current()->text)
+#define BUTTON_ICON_DISABLED_COLOR (theme_current()->icon_disabled)
 /* matches render.c's private SELECTION_COLOR - kept as a separate copy since
    that one isn't exposed outside render.c */
-static const SDL_Color EDIT_HIGHLIGHT_COLOR = { 90, 170, 255, 255 };
+#define EDIT_HIGHLIGHT_COLOR (theme_current()->focus)
 /* light gray full-row fill marking the active layer - the one deliberate
    exception to "rows don't get their own background fill" above, since this
    is the one thing in the panel that always needs to be visible at a glance. */
-static const SDL_Color ROW_BG_ACTIVE = { 76, 76, 82, 255 };
+#define ROW_BG_ACTIVE (theme_current()->row_active)
+#define FIELD_BG (theme_current()->field_bg)
 
 /* Vector icon helpers for the reorder/delete buttons - hand-drawn via
    SDL_RenderGeometry, same all-vector approach taskbar.c's tool icons use,
@@ -121,20 +119,6 @@ static void draw_delete_icon(SDL_Renderer *renderer, const SDL_Rect *box, SDL_Co
     fill_thick_line(renderer, box->x + box->w - pad, box->y + pad, box->x + pad, box->y + box->h - pad, CLOSE_X_THICKNESS, col);
 }
 
-/* Preset palette offered when picking a layer color - green excluded, it's
-   the HIGH signal color, so a layer using it would be visually ambiguous
-   with an active signal wire whenever layer preview is on. */
-static const SDL_Color k_presets[8] = {
-    { 235, 220, 40, 255 },  /* yellow */
-    { 60, 110, 235, 255 },  /* blue */
-    { 235, 150, 40, 255 },  /* orange */
-    { 170, 90, 235, 255 },  /* violet */
-    { 220, 70, 70, 255 },   /* red */
-    { 70, 200, 220, 255 },  /* cyan */
-    { 230, 230, 230, 255 }, /* white */
-    { 180, 120, 80, 255 },  /* brown */
-};
-#define PRESET_COUNT 8
 #define PRESET_SWATCH 20
 
 static int point_in(const SDL_Rect *r, int x, int y) {
@@ -251,7 +235,8 @@ void layer_panel_render(SDL_Renderer *renderer, TTF_Font *font, LayerPanel *lp, 
 
         SDL_Rect swatch = { x, row.y + (ROW_H - SWATCH_SIZE) / 2, SWATCH_SIZE, SWATCH_SIZE };
         lp->swatch_rects[pos] = swatch;
-        SDL_SetRenderDrawColor(renderer, l->color_r, l->color_g, l->color_b, 255);
+        SDL_Color layer_col = theme_layer_color(l->color_r, l->color_g, l->color_b);
+        SDL_SetRenderDrawColor(renderer, layer_col.r, layer_col.g, layer_col.b, 255);
         SDL_RenderFillRect(renderer, &swatch);
         SDL_SetRenderDrawColor(renderer, BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, 255);
         SDL_RenderDrawRect(renderer, &swatch);
@@ -269,7 +254,7 @@ void layer_panel_render(SDL_Renderer *renderer, TTF_Font *font, LayerPanel *lp, 
         SDL_Rect name_rect = { x, row.y + 2, this_name_w, ROW_H - 4 };
         lp->name_rects[pos] = name_rect;
         if (lp->editing_pos == pos) {
-            SDL_SetRenderDrawColor(renderer, 20, 20, 22, 255);
+            SDL_SetRenderDrawColor(renderer, FIELD_BG.r, FIELD_BG.g, FIELD_BG.b, 255);
             SDL_RenderFillRect(renderer, &name_rect);
             SDL_SetRenderDrawColor(renderer, EDIT_HIGHLIGHT_COLOR.r, EDIT_HIGHLIGHT_COLOR.g, EDIT_HIGHLIGHT_COLOR.b, 255);
             SDL_RenderDrawRect(renderer, &name_rect);
@@ -322,7 +307,7 @@ void layer_panel_render(SDL_Renderer *renderer, TTF_Font *font, LayerPanel *lp, 
     lp->add_row_rect = add_row;
     if (lp->editing_pos == LAYER_PANEL_EDITING_NEW) {
         SDL_Rect edit_rect = { add_row.x + ROW_PAD_X, add_row.y + 2, panel_w - ROW_PAD_X * 2, ROW_H - 4 };
-        SDL_SetRenderDrawColor(renderer, 20, 20, 22, 255);
+        SDL_SetRenderDrawColor(renderer, FIELD_BG.r, FIELD_BG.g, FIELD_BG.b, 255);
         SDL_RenderFillRect(renderer, &edit_rect);
         SDL_SetRenderDrawColor(renderer, EDIT_HIGHLIGHT_COLOR.r, EDIT_HIGHLIGHT_COLOR.g, EDIT_HIGHLIGHT_COLOR.b, 255);
         SDL_RenderDrawRect(renderer, &edit_rect);
@@ -349,7 +334,7 @@ void layer_panel_render(SDL_Renderer *renderer, TTF_Font *font, LayerPanel *lp, 
 
     if (lp->color_popup_for >= 0 && lp->color_popup_for < n) {
         SDL_Rect anchor = lp->swatch_rects[lp->color_popup_for];
-        int popup_w = PRESET_COUNT * (PRESET_SWATCH + 4) + 4;
+        int popup_w = LAYER_PRESET_COUNT * (PRESET_SWATCH + 4) + 4;
         int popup_x = anchor.x;
         if (popup_x + popup_w > lp->panel_rect.x + panel_w) popup_x = lp->panel_rect.x + panel_w - popup_w;
         SDL_Rect popup = { popup_x, anchor.y + SWATCH_SIZE + 6, popup_w, PRESET_SWATCH + 8 };
@@ -358,9 +343,10 @@ void layer_panel_render(SDL_Renderer *renderer, TTF_Font *font, LayerPanel *lp, 
         SDL_RenderFillRect(renderer, &popup);
         SDL_SetRenderDrawColor(renderer, BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, 255);
         SDL_RenderDrawRect(renderer, &popup);
-        for (int i = 0; i < PRESET_COUNT; i++) {
+        for (int i = 0; i < LAYER_PRESET_COUNT; i++) {
             SDL_Rect sw = { popup.x + 4 + i * (PRESET_SWATCH + 4), popup.y + 4, PRESET_SWATCH, PRESET_SWATCH };
-            SDL_SetRenderDrawColor(renderer, k_presets[i].r, k_presets[i].g, k_presets[i].b, 255);
+            SDL_Color preset_col = theme_layer_color(k_layer_presets[i].r, k_layer_presets[i].g, k_layer_presets[i].b);
+            SDL_SetRenderDrawColor(renderer, preset_col.r, preset_col.g, preset_col.b, 255);
             SDL_RenderFillRect(renderer, &sw);
             SDL_SetRenderDrawColor(renderer, BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, 255);
             SDL_RenderDrawRect(renderer, &sw);
@@ -391,7 +377,7 @@ static LayerPanelClickResult commit_if_editing_elsewhere(LayerPanel *lp, Circuit
     LayerPanelClickResult result = LAYER_PANEL_CLICK_CONSUMED;
     if (lp->edit_len > 0) {
         if (lp->editing_pos == LAYER_PANEL_EDITING_NEW) {
-            circuit_add_layer(circuit, lp->edit_buffer, k_presets[0].r, k_presets[0].g, k_presets[0].b);
+            circuit_add_layer(circuit, lp->edit_buffer, k_layer_presets[0].r, k_layer_presets[0].g, k_layer_presets[0].b);
         } else if (lp->editing_pos < circuit->layer_order_count) {
             int slot = circuit->layer_order[lp->editing_pos];
             snprintf(circuit->layers[slot].name, sizeof(circuit->layers[slot].name), "%s", lp->edit_buffer);
@@ -416,11 +402,11 @@ LayerPanelClickResult layer_panel_handle_click(LayerPanel *lp, Circuit *circuit,
         if (point_in(&lp->color_popup_rect, x, y)) {
             int rel_x = x - (lp->color_popup_rect.x + 4);
             int idx = rel_x / (PRESET_SWATCH + 4);
-            if (idx >= 0 && idx < PRESET_COUNT && pos < n) {
+            if (idx >= 0 && idx < LAYER_PRESET_COUNT && pos < n) {
                 int slot = circuit->layer_order[pos];
-                circuit->layers[slot].color_r = k_presets[idx].r;
-                circuit->layers[slot].color_g = k_presets[idx].g;
-                circuit->layers[slot].color_b = k_presets[idx].b;
+                circuit->layers[slot].color_r = k_layer_presets[idx].r;
+                circuit->layers[slot].color_g = k_layer_presets[idx].g;
+                circuit->layers[slot].color_b = k_layer_presets[idx].b;
                 result = LAYER_PANEL_CLICK_CHANGED;
             }
         }
@@ -519,7 +505,7 @@ LayerPanelClickResult layer_panel_handle_key(LayerPanel *lp, Circuit *circuit, S
         LayerPanelClickResult result = LAYER_PANEL_CLICK_CONSUMED;
         if (lp->edit_len > 0) {
             if (lp->editing_pos == LAYER_PANEL_EDITING_NEW) {
-                circuit_add_layer(circuit, lp->edit_buffer, k_presets[0].r, k_presets[0].g, k_presets[0].b);
+                circuit_add_layer(circuit, lp->edit_buffer, k_layer_presets[0].r, k_layer_presets[0].g, k_layer_presets[0].b);
             } else if (lp->editing_pos < circuit->layer_order_count) {
                 int slot = circuit->layer_order[lp->editing_pos];
                 snprintf(circuit->layers[slot].name, sizeof(circuit->layers[slot].name), "%s", lp->edit_buffer);

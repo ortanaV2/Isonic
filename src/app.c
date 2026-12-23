@@ -11,6 +11,7 @@
 #include "schematic_io.h"
 #include "platform_win32.h"
 #include "ics/at28c64b.h"
+#include "theme.h"
 
 /* Shared by app_init and the New Schematic/Open File paths - clears every
    piece of transient UI/edit state that either points into the circuit
@@ -108,6 +109,8 @@ static void app_update_window_title(App *app) {
 
 void app_init(App *app, int window_w, int window_h, float ui_scale, SDL_Window *window) {
     app->window = window;
+    app->move_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZEALL);
+    app->move_cursor_shown = 0;
     app->ui_scale = ui_scale;
     circuit_init(&app->circuit);
     camera_init(&app->camera);
@@ -204,6 +207,10 @@ void app_close_window(App *app) {
 
 void app_shutdown(App *app) {
     taskbar_shutdown(&app->taskbar);
+    if (app->move_cursor != NULL) {
+        SDL_FreeCursor(app->move_cursor);
+        app->move_cursor = NULL;
+    }
     if (app->font != NULL) {
         TTF_CloseFont(app->font);
         app->font = NULL;
@@ -214,7 +221,17 @@ void app_shutdown(App *app) {
     }
 }
 
+/* Shows the four-way move cursor for as long as an element is being dragged.
+   Resizing a Section by its corner doesn't move it, so that keeps the arrow. */
+static void update_mouse_cursor(App *app) {
+    int moving = app->drag_kind != DRAG_NONE && app->drag_kind != DRAG_SECTION_HANDLE;
+    if (app->move_cursor == NULL || moving == app->move_cursor_shown) return;
+    SDL_SetCursor(moving ? app->move_cursor : SDL_GetDefaultCursor());
+    app->move_cursor_shown = moving;
+}
+
 void app_update(App *app) {
+    update_mouse_cursor(app);
     sim_step(&app->circuit);
     /* after sim_step so PIN_OUTPUT values (tri-stated or not) are settled -
        see diagnostics_compute's comment on why that matters for telling a
@@ -392,7 +409,9 @@ static void render_paste_ghost(SDL_Renderer *renderer, App *app, int gx, int gy)
 }
 
 void app_render(App *app, SDL_Renderer *renderer) {
-    SDL_SetRenderDrawColor(renderer, 24, 24, 28, 255);
+    theme_set((ThemeId)app->settings.theme);
+    SDL_Color canvas_bg = theme_current()->canvas_bg;
+    SDL_SetRenderDrawColor(renderer, canvas_bg.r, canvas_bg.g, canvas_bg.b, 255);
     SDL_RenderClear(renderer);
 
     int hover_mx, hover_my;
@@ -462,6 +481,11 @@ void app_render(App *app, SDL_Renderer *renderer) {
     render_circuit(renderer, app->font_large, &app->circuit, &app->camera, &app->diagnostics, layer_preview,
                     snap_component_a, snap_wire_a, snap_component_b, snap_wire_b);
     render_diagnostic_highlights(renderer, &app->camera, &app->circuit, &app->diagnostics);
+
+    int node_x, node_y;
+    if (app_active_wire_node(app, outside_hover_mx, outside_hover_my, &node_x, &node_y)) {
+        render_wire_node_highlight(renderer, &app->camera, &app->circuit, node_x, node_y);
+    }
 
     /* Text Labels render on top of everything else in the canvas content -
        unlike a Section's background rectangle, a placed note is meant to

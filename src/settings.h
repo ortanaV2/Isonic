@@ -2,6 +2,7 @@
 #define ISONIC_SETTINGS_H
 
 #include <SDL2/SDL.h>
+#include "theme.h"
 
 /* The keyboard shortcuts that make sense to rebind - found in
    input_handler.c's SDL_KEYDOWN case. Deliberately excludes the 1-9
@@ -30,6 +31,7 @@ typedef enum {
 } KeybindAction;
 
 typedef struct {
+    int theme;                   /* a ThemeId, see theme.h */
     int autosave_minutes;        /* 0 = disabled */
     int layer_panel_anchor_left; /* 0 = right (today's fixed behavior), 1 = left */
     int diag_chips_enabled;      /* 0 hides the bottom-left error/warning chip stack entirely */
@@ -60,8 +62,8 @@ typedef struct {
 const char *keybind_action_label(KeybindAction action);
 
 /* Today's hardcoded keycodes (W/F/Space/Q/E/Ctrl+C/Ctrl+V/Ctrl+Z/Ctrl+Y/R/
-   Ctrl+S/T), autosave off, Layers panel on the right - a user who never opens
-   Settings sees zero behavior change from before this feature existed. */
+   Ctrl+S/T), Isonic theme, autosave off, Layers panel on the right - a user
+   who never opens Settings sees zero behavior change from before this feature existed. */
 void settings_defaults(Settings *settings);
 
 /* Loads from %APPDATA%\Isonic\settings.ini (see platform_settings_path in
@@ -71,5 +73,7 @@ void settings_defaults(Settings *settings);
 void settings_load(Settings *settings);
 /* Returns 1 on success, 0 if the file couldn't be written. */
 int settings_save(const Settings *settings);
+/* 1 if every setting in a and b has the same value. */
+int settings_equal(const Settings *a, const Settings *b);
 
 #endif

@@ -5,7 +5,7 @@
 #include <SDL2/SDL_ttf.h>
 #include "settings.h"
 
-/* The centered-modal "Settings" popup - autosave frequency, which corner the
+/* The centered-modal "Settings" popup - color theme, autosave frequency, which corner the
    Layers panel docks to, whether dragging stays connected or detaches, and
    interactive keybind rebinding, plus Save/Reset Default. Unlike layer_panel.h/data_editor.h (docked side panels, always
    visible or toggled in place) this is a true modal: while open it sits over
@@ -24,11 +24,23 @@
    `working` back to defaults, same deal - still not live until Save. Opening
    the popup (settings_panel_open) always reseeds `working` from whatever's
    currently live, and closing it without saving simply discards `working` -
-   next open starts fresh from the live settings again. */
+   next open starts fresh from the live settings again.
+
+   The Save button shows where things stand: blue while there is something
+   to save, grey (and inert) otherwise, and labelled "Saved" for a moment
+   after a successful save. */
 typedef struct {
     int open;
     Settings *live;
     Settings working;
+
+    /* the last Save took effect in the running app but couldn't be written
+       to disk - keeps Save available for another try until one succeeds,
+       even across closing and reopening the popup */
+    int save_failed;
+    /* "Saved" confirmation on the Save button, see SAVED_LABEL_MS */
+    int saved_shown;
+    Uint32 saved_tick;
 
     int autosave_editing;
     char autosave_edit_buf[8];
@@ -42,6 +54,7 @@ typedef struct {
        pattern layer_panel.c/data_editor.c already use. */
     SDL_Rect modal_rect;
     SDL_Rect close_rect;
+    SDL_Rect theme_rects[THEME_COUNT];
     SDL_Rect autosave_field_rect;
     SDL_Rect corner_left_rect, corner_right_rect;
     SDL_Rect diag_chips_on_rect, diag_chips_off_rect;
@@ -55,6 +68,7 @@ typedef struct {
 typedef enum {
     SETTINGS_PANEL_CLICK_MISS,
     SETTINGS_PANEL_CLICK_CONSUMED,
+    SETTINGS_PANEL_CLICK_SAVE_FAILED, /* consumed, and Save couldn't write the settings file - the caller reports it */
 } SettingsPanelClickResult;
 
 /* live is the App's actual live Settings (App.settings) - held for the

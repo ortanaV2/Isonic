@@ -23,6 +23,7 @@ const char *keybind_action_label(KeybindAction action) {
 }
 
 void settings_defaults(Settings *settings) {
+    settings->theme = THEME_ISONIC;
     settings->autosave_minutes = 0;
     settings->layer_panel_anchor_left = 0;
     settings->diag_chips_enabled = 1;
@@ -73,7 +74,10 @@ void settings_load(Settings *settings) {
         char key[64], val[256];
         if (!kv_split_kv(line, key, sizeof(key), val, sizeof(val))) continue;
 
-        if (strcmp(key, "autosave_minutes") == 0) {
+        if (strcmp(key, "theme") == 0) {
+            int theme = atoi(val);
+            if (theme >= 0 && theme < THEME_COUNT) settings->theme = theme;
+        } else if (strcmp(key, "autosave_minutes") == 0) {
             settings->autosave_minutes = atoi(val);
         } else if (strcmp(key, "layer_panel_anchor_left") == 0) {
             settings->layer_panel_anchor_left = atoi(val);
@@ -104,6 +108,8 @@ int settings_save(const Settings *settings) {
     kv_write_line(f, "ISONIC_SETTINGS 2");
 
     char line[128];
+    snprintf(line, sizeof(line), "theme=%d", settings->theme);
+    kv_write_line(f, line);
     snprintf(line, sizeof(line), "autosave_minutes=%d", settings->autosave_minutes);
     kv_write_line(f, line);
     snprintf(line, sizeof(line), "layer_panel_anchor_left=%d", settings->layer_panel_anchor_left);
@@ -119,6 +125,22 @@ int settings_save(const Settings *settings) {
         kv_write_line(f, line);
     }
 
-    fclose(f);
+    int ok = !ferror(f);
+    if (fclose(f) != 0) ok = 0; /* buffered data only hits the disk here - a full disk shows up now */
+    return ok;
+}
+
+int settings_equal(const Settings *a, const Settings *b) {
+    if (a->theme != b->theme ||
+        a->autosave_minutes != b->autosave_minutes ||
+        a->layer_panel_anchor_left != b->layer_panel_anchor_left ||
+        a->diag_chips_enabled != b->diag_chips_enabled ||
+        a->diag_hover_enabled != b->diag_hover_enabled ||
+        a->wire_drag_detach != b->wire_drag_detach) {
+        return 0;
+    }
+    for (int i = 0; i < KEYBIND_ACTION_COUNT; i++) {
+        if (a->keybind[i] != b->keybind[i]) return 0;
+    }
     return 1;
 }

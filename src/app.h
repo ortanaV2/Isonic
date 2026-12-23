@@ -363,6 +363,10 @@ typedef struct {
        autosave; it deliberately does NOT cover Manage Data EEPROM byte
        edits, which live outside the undo model entirely (see undo.h). */
     SDL_Window *window;
+    /* the mouse cursor switches to move_cursor while something is being
+       dragged - see update_mouse_cursor in app.c */
+    SDL_Cursor *move_cursor;
+    int move_cursor_shown;
     Settings settings;
     SettingsPanel settings_panel;
     int dirty;
@@ -386,6 +390,11 @@ static inline void app_get_mouse_state(const App *app, int *out_x, int *out_y) {
 
 /* Defined in input_handler.c */
 void app_handle_event(App *app, const SDL_Event *event);
+
+/* The wire node (endpoint/junction) being dragged right now, or else the one
+   a Select-mode click at (mx, my) would grab. Returns 0 if there is none.
+   Defined in input_handler.c. */
+int app_active_wire_node(App *app, int mx, int my, int *out_x, int *out_y);
 
 void app_update(App *app);
 /* Draws one frame onto whatever render target is currently bound. Does not

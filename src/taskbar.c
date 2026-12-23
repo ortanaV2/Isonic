@@ -3,6 +3,15 @@
 #include <string.h>
 #include "taskbar.h"
 #include "text_util.h"
+#include "theme.h"
+
+/* Icons and labels are the same in every theme: the label textures are only
+   built once (see build_texture), so they can't follow a theme change. */
+static const SDL_Color ICON_COLOR = { 235, 235, 235, 255 };
+
+static void set_draw_color(SDL_Renderer *renderer, SDL_Color col, Uint8 alpha) {
+    SDL_SetRenderDrawColor(renderer, col.r, col.g, col.b, alpha);
+}
 
 static const char *k_labels[TOOL_COUNT] = {
     "Select",
@@ -427,8 +436,7 @@ void taskbar_shutdown(Taskbar *tb) {
    so each texture is built once on first use and just blitted every frame
    after - rebuilding from scratch 60 times a second would be wasteful. */
 static SDL_Texture *build_texture(SDL_Renderer *renderer, TTF_Font *font, const char *text) {
-    SDL_Color white = { 235, 235, 235, 255 };
-    SDL_Surface *surface = TTF_RenderUTF8_Blended(font, text, white);
+    SDL_Surface *surface = TTF_RenderUTF8_Blended(font, text, ICON_COLOR);
     if (surface == NULL) return NULL;
     SDL_Texture *tex = SDL_CreateTextureFromSurface(renderer, surface);
     SDL_FreeSurface(surface);
@@ -457,9 +465,9 @@ static void draw_hover_tooltip(SDL_Renderer *renderer, TTF_Font *font, SDL_Textu
     text_util_query_texture_size(font, label, &tw, &th);
     int pad = 6;
     SDL_Rect bg = { r->x, r->y + r->h + 4, tw + pad * 2, th + pad * 2 };
-    SDL_SetRenderDrawColor(renderer, 25, 25, 28, 235);
+    set_draw_color(renderer, theme_current()->tooltip_bg, 235);
     SDL_RenderFillRect(renderer, &bg);
-    SDL_SetRenderDrawColor(renderer, 70, 70, 78, 255);
+    set_draw_color(renderer, theme_current()->bar_tooltip_border, 255);
     SDL_RenderDrawRect(renderer, &bg);
     SDL_Rect dst = { bg.x + pad, bg.y + pad, tw, th };
     SDL_RenderCopy(renderer, label, NULL, &dst);
@@ -595,7 +603,7 @@ static int layout_menu_rows(const Taskbar *tb, MenuRow *out_rows, int max_rows) 
 
 void taskbar_render(SDL_Renderer *renderer, TTF_Font *font, Taskbar *tb, Tool active_tool, int hover_x, int hover_y) {
     SDL_Rect bar = { 0, 0, 4096, TASKBAR_HEIGHT };
-    SDL_SetRenderDrawColor(renderer, 40, 40, 44, 255);
+    set_draw_color(renderer, theme_current()->bar_bg, 255);
     SDL_RenderFillRect(renderer, &bar);
 
     /* File/Settings - their own group, separate from the tool buttons (see
@@ -605,26 +613,25 @@ void taskbar_render(SDL_Renderer *renderer, TTF_Font *font, Taskbar *tb, Tool ac
                          hover_y >= tb->file_button_rect.y && hover_y < tb->file_button_rect.y + tb->file_button_rect.h);
     int hovered_settings = (hover_x >= tb->settings_button_rect.x && hover_x < tb->settings_button_rect.x + tb->settings_button_rect.w &&
                              hover_y >= tb->settings_button_rect.y && hover_y < tb->settings_button_rect.y + tb->settings_button_rect.h);
-    SDL_Color group_icon_col = { 235, 235, 235, 255 };
 
-    SDL_SetRenderDrawColor(renderer, hovered_file ? 76 : 60, hovered_file ? 76 : 60, hovered_file ? 84 : 66, 255);
+    set_draw_color(renderer, hovered_file ? theme_current()->bar_button_hover : theme_current()->bar_button, 255);
     SDL_RenderFillRect(renderer, &tb->file_button_rect);
-    SDL_SetRenderDrawColor(renderer, 20, 20, 22, 255);
+    set_draw_color(renderer, theme_current()->panel_border, 255);
     SDL_RenderDrawRect(renderer, &tb->file_button_rect);
     SDL_Rect file_icon_box = { tb->file_button_rect.x + (tb->file_button_rect.w - ICON_BOX) / 2,
                                 tb->file_button_rect.y + (tb->file_button_rect.h - ICON_BOX) / 2, ICON_BOX, ICON_BOX };
-    draw_file_icon(renderer, &file_icon_box, group_icon_col);
+    draw_file_icon(renderer, &file_icon_box, ICON_COLOR);
 
-    SDL_SetRenderDrawColor(renderer, hovered_settings ? 76 : 60, hovered_settings ? 76 : 60, hovered_settings ? 84 : 66, 255);
+    set_draw_color(renderer, hovered_settings ? theme_current()->bar_button_hover : theme_current()->bar_button, 255);
     SDL_RenderFillRect(renderer, &tb->settings_button_rect);
-    SDL_SetRenderDrawColor(renderer, 20, 20, 22, 255);
+    set_draw_color(renderer, theme_current()->panel_border, 255);
     SDL_RenderDrawRect(renderer, &tb->settings_button_rect);
     SDL_Rect settings_icon_box = { tb->settings_button_rect.x + (tb->settings_button_rect.w - ICON_BOX) / 2,
                                     tb->settings_button_rect.y + (tb->settings_button_rect.h - ICON_BOX) / 2, ICON_BOX, ICON_BOX };
-    draw_settings_icon(renderer, &settings_icon_box, group_icon_col);
+    draw_settings_icon(renderer, &settings_icon_box, ICON_COLOR);
 
     int divider_x = (tb->settings_button_rect.x + tb->settings_button_rect.w + tb->button_rects[TOOL_SELECT].x) / 2;
-    SDL_SetRenderDrawColor(renderer, 60, 60, 66, 255);
+    set_draw_color(renderer, theme_current()->bar_button, 255);
     SDL_RenderDrawLine(renderer, divider_x, BUTTON_MARGIN + 3, divider_x, TASKBAR_HEIGHT - BUTTON_MARGIN - 3);
 
     /* same divider, marking off the Section-Labeling/Text Label annotation
@@ -635,7 +642,7 @@ void taskbar_render(SDL_Renderer *renderer, TTF_Font *font, Taskbar *tb, Tool ac
        half a GROUP_GAP from it lands the divider centered in the actual gap
        without this code needing to know Manage Data's width itself. */
     int divider_x2 = tb->button_rects[TOOL_SECTION].x - GROUP_GAP / 2;
-    SDL_SetRenderDrawColor(renderer, 60, 60, 66, 255);
+    set_draw_color(renderer, theme_current()->bar_button, 255);
     SDL_RenderDrawLine(renderer, divider_x2, BUTTON_MARGIN + 3, divider_x2, TASKBAR_HEIGHT - BUTTON_MARGIN - 3);
 
     /* -1 = no icon tool is hovered; used below to draw that button's label
@@ -649,12 +656,12 @@ void taskbar_render(SDL_Renderer *renderer, TTF_Font *font, Taskbar *tb, Tool ac
         if (hovered) hovered_tool = i;
 
         if (i == (int)active_tool) {
-            SDL_SetRenderDrawColor(renderer, hovered ? 82 : 70, hovered ? 145 : 130, hovered ? 215 : 200, 255);
+            set_draw_color(renderer, hovered ? theme_current()->accent_hover : theme_current()->accent, 255);
         } else {
-            SDL_SetRenderDrawColor(renderer, hovered ? 76 : 60, hovered ? 76 : 60, hovered ? 84 : 66, 255);
+            set_draw_color(renderer, hovered ? theme_current()->bar_button_hover : theme_current()->bar_button, 255);
         }
         SDL_RenderFillRect(renderer, r);
-        SDL_SetRenderDrawColor(renderer, 20, 20, 22, 255);
+        set_draw_color(renderer, theme_current()->panel_border, 255);
         SDL_RenderDrawRect(renderer, r);
 
         if (i == TOOL_PLACE_IC) {
@@ -669,8 +676,7 @@ void taskbar_render(SDL_Renderer *renderer, TTF_Font *font, Taskbar *tb, Tool ac
             }
         } else {
             SDL_Rect icon_box = { r->x + (r->w - ICON_BOX) / 2, r->y + (r->h - ICON_BOX) / 2, ICON_BOX, ICON_BOX };
-            SDL_Color icon_col = { 235, 235, 235, 255 };
-            draw_tool_icon(renderer, (Tool)i, &icon_box, icon_col);
+            draw_tool_icon(renderer, (Tool)i, &icon_box, ICON_COLOR);
         }
     }
 
@@ -703,15 +709,15 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
         if (fn > 0) {
             SDL_Rect panel = { frows[0].x, frows[0].y, FILE_MENU_PANEL_W,
                                 frows[fn - 1].y + frows[fn - 1].h - frows[0].y };
-            SDL_SetRenderDrawColor(renderer, 32, 32, 36, 245);
+            set_draw_color(renderer, theme_current()->panel_bg, 245);
             SDL_RenderFillRect(renderer, &panel);
-            SDL_SetRenderDrawColor(renderer, 20, 20, 22, 255);
+            set_draw_color(renderer, theme_current()->panel_border, 255);
             SDL_RenderDrawRect(renderer, &panel);
 
             for (int i = 0; i < fn; i++) {
                 int hovered = (hover_x >= frows[i].x && hover_x < frows[i].x + frows[i].w &&
                                hover_y >= frows[i].y && hover_y < frows[i].y + frows[i].h);
-                SDL_SetRenderDrawColor(renderer, hovered ? 56 : 40, hovered ? 56 : 40, hovered ? 62 : 44, 255);
+                set_draw_color(renderer, hovered ? theme_current()->menu_row_hover : theme_current()->menu_row, 255);
                 SDL_RenderFillRect(renderer, &frows[i]);
                 SDL_Texture *label = get_file_menu_item_texture(renderer, tb, font, i);
                 if (label != NULL) {
@@ -731,9 +737,9 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
     if (n == 0) return;
 
     SDL_Rect panel = { rows[0].rect.x, rows[0].rect.y, MENU_PANEL_W, rows[n - 1].rect.y + rows[n - 1].rect.h - rows[0].rect.y };
-    SDL_SetRenderDrawColor(renderer, 32, 32, 36, 245);
+    set_draw_color(renderer, theme_current()->panel_bg, 245);
     SDL_RenderFillRect(renderer, &panel);
-    SDL_SetRenderDrawColor(renderer, 20, 20, 22, 255);
+    set_draw_color(renderer, theme_current()->panel_border, 255);
     SDL_RenderDrawRect(renderer, &panel);
 
     for (int i = 0; i < n; i++) {
@@ -743,8 +749,8 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
         SDL_Texture *label;
         int label_x;
         if (row->is_category) {
-            if (hovered) SDL_SetRenderDrawColor(renderer, 64, 64, 72, 255);
-            else SDL_SetRenderDrawColor(renderer, 50, 50, 56, 255);
+            if (hovered) set_draw_color(renderer, theme_current()->button_hover, 255);
+            else set_draw_color(renderer, theme_current()->button, 255);
             SDL_RenderFillRect(renderer, &row->rect);
             label = get_category_texture(renderer, tb, font, row->category, tb->category_expanded[row->category]);
             label_x = row->rect.x + 10;
@@ -752,9 +758,9 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
             const MenuItem *item = &k_menu_items[row->item_index];
             int selected = (active_ic_name != NULL && strcmp(item->ic_name, active_ic_name) == 0);
             if (selected) {
-                SDL_SetRenderDrawColor(renderer, hovered ? 85 : 70, hovered ? 145 : 130, hovered ? 215 : 200, 255);
+                set_draw_color(renderer, hovered ? theme_current()->menu_row_active_hover : theme_current()->accent, 255);
             } else {
-                SDL_SetRenderDrawColor(renderer, hovered ? 56 : 40, hovered ? 56 : 40, hovered ? 62 : 44, 255);
+                set_draw_color(renderer, hovered ? theme_current()->menu_row_hover : theme_current()->menu_row, 255);
             }
             SDL_RenderFillRect(renderer, &row->rect);
             label = get_item_texture(renderer, tb, font, row->item_index);

@@ -2,23 +2,26 @@
 #include <stdio.h>
 #include "render.h"
 #include "text_util.h"
+#include "theme.h"
 
-/* Falstad-style light blue, used both for persistent selection and for the
-   temporary "this is what you'd connect to" highlight while dragging a wire. */
-static const SDL_Color SELECTION_COLOR = { 90, 170, 255, 255 };
+/* Every color below comes from the current theme, see theme.h. */
+
+/* Used both for persistent selection and for the temporary "this is what
+   you'd connect to" highlight while dragging a wire. */
+#define SELECTION_COLOR (theme_current()->selection)
 /* Lighter than SELECTION_COLOR, used only for the connection dots at a
    selected/highlighted wire's endpoints - mirrors how a normal wire's own
    dots (CONNECTION_COLOR, near-white) already read lighter than its line. */
-static const SDL_Color SELECTION_DOT_COLOR = { 165, 210, 255, 255 };
-static const SDL_Color LABEL_COLOR = { 225, 225, 230, 255 };
-static const SDL_Color OUTPUT_LABEL_COLOR = { 140, 140, 146, 255 }; /* dimmer, distinguishes Output from Input */
-static const SDL_Color IC_NAME_LABEL_COLOR = { 140, 140, 146, 255 }; /* grayish body-name label shown once pins are too small to read */
+#define SELECTION_DOT_COLOR (theme_current()->selection_dot)
+#define LABEL_COLOR (theme_current()->label)
+#define OUTPUT_LABEL_COLOR (theme_current()->label_dim) /* dimmer, distinguishes Output from Input */
+#define IC_NAME_LABEL_COLOR (theme_current()->label_dim) /* grayish body-name label shown once pins are too small to read */
 /* every connection point (wire endpoints, IC pin tips, junctions) uses this
    neutral marker color - only the line/stub itself carries the signal color */
-static const SDL_Color CONNECTION_COLOR = { 235, 235, 240, 255 };
-static const SDL_Color IC_BORDER_COLOR = { 190, 190, 196, 255 };
-static const SDL_Color DIAG_ERROR_COLOR = { 220, 70, 70, 255 };
-static const SDL_Color DIAG_WARNING_COLOR = { 235, 190, 40, 255 };
+#define CONNECTION_COLOR (theme_current()->connection)
+#define IC_BORDER_COLOR (theme_current()->ic_border)
+#define DIAG_ERROR_COLOR (theme_current()->diag_error)
+#define DIAG_WARNING_COLOR (theme_current()->diag_warning)
 /* A bit more saturated than DIAG_ERROR_COLOR/DIAG_WARNING_COLOR above - used
    only for the bottom-left diagnostics panel's chips (render_diagnostics_panel),
    which read a bit washed-out/pastel at the plain diagnostic color and a
@@ -26,13 +29,13 @@ static const SDL_Color DIAG_WARNING_COLOR = { 235, 190, 40, 255 };
    a little punchier without looking gaudy on the canvas itself. Blue nudged
    up a touch from a first pass at this that leaned too warm/orange for both
    colors (red reading coral-ish, amber reading orange-ish). */
-static const SDL_Color DIAG_PANEL_ERROR_COLOR = { 220, 65, 60, 255 };
-static const SDL_Color DIAG_PANEL_WARNING_COLOR = { 235, 175, 45, 255 };
-static const SDL_Color VIA_RING_COLOR = { 220, 220, 225, 255 };
-/* Must match app.c's SDL_RenderClear color - render_vias punches its ring's
+#define DIAG_PANEL_ERROR_COLOR (theme_current()->chip_error)
+#define DIAG_PANEL_WARNING_COLOR (theme_current()->chip_warning)
+#define VIA_RING_COLOR (theme_current()->via_ring)
+/* The same color app.c clears the canvas with - render_vias punches its ring's
    hole with a same-color circle, the simplest way to get an annulus out of
    the plain filled-circle helper everything else here already uses. */
-static const SDL_Color CANVAS_BG_COLOR = { 24, 24, 28, 255 };
+#define CANVAS_BG_COLOR (theme_current()->canvas_bg)
 
 /* Thickness as a fraction of the current grid cell size, not a flat pixel
    count, so wires/stubs/borders stay proportionally the same thickness
@@ -101,8 +104,8 @@ static float label_scale(float cell) {
 
 /* Falstad-style: only gray (off/unknown/conflict) or green (high) - no red/yellow. */
 static SDL_Color signal_color(SignalValue v) {
-    if (v == SIG_HIGH) return (SDL_Color){ 55, 205, 85, 255 };
-    return (SDL_Color){ 140, 140, 145, 255 };
+    if (v == SIG_HIGH) return theme_current()->signal_high;
+    return theme_current()->signal_low;
 }
 
 #define CIRCLE_SEGMENTS 24
@@ -335,16 +338,22 @@ static void fill_ic_body_notched(SDL_Renderer *renderer, float sx, float sy, flo
     SDL_RenderGeometry(renderer, NULL, verts, n + 1, indices, n * 3);
 }
 
+/* Smallest cell size the grid dots are still drawn at - below it they sit so
+   close together that they read as noise. camera_zoom_at scales by 1.15 per
+   wheel step, so this is about 5 steps out from the default zoom. */
+#define GRID_MIN_CELL_PX 9.125f
+
 void render_grid(SDL_Renderer *renderer, const Camera *cam, int window_w, int window_h) {
     /* caller clears the background before invoking this; only grid dots are drawn here */
     float cell = camera_cell_px(cam);
-    if (cell < 6.0f) return; /* too dense to draw meaningfully */
+    if (cell < GRID_MIN_CELL_PX) return;
 
     int gx0, gy0, gx1, gy1;
     camera_screen_to_grid(cam, 0, 0, &gx0, &gy0);
     camera_screen_to_grid(cam, window_w, window_h, &gx1, &gy1);
 
-    SDL_SetRenderDrawColor(renderer, 48, 48, 54, 255);
+    SDL_Color grid_col = theme_current()->grid;
+    SDL_SetRenderDrawColor(renderer, grid_col.r, grid_col.g, grid_col.b, 255);
     for (int gy = gy0 - 1; gy <= gy1 + 1; gy++) {
         for (int gx = gx0 - 1; gx <= gx1 + 1; gx++) {
             int sx, sy;
@@ -450,10 +459,7 @@ static void render_wire_line(SDL_Renderer *renderer, const Camera *cam, const Ci
         color = diag_color;
     } else if (layer_preview) {
         const Layer *l = &circuit->layers[w->layer_slot];
-        color.r = l->color_r;
-        color.g = l->color_g;
-        color.b = l->color_b;
-        color.a = 255;
+        color = theme_layer_color(l->color_r, l->color_g, l->color_b);
     } else {
         color = signal_color(value);
     }
@@ -555,6 +561,31 @@ static void render_wire_endpoint_marks(SDL_Renderer *renderer, const Camera *cam
     SDL_SetRenderDrawColor(renderer, SELECTION_DOT_COLOR.r, SELECTION_DOT_COLOR.g, SELECTION_DOT_COLOR.b, 255);
     draw_filled_circle(renderer, sfx, sfy, r);
     draw_filled_circle(renderer, stx, sty, r);
+}
+
+/* Pure multiples of the ordinary dot radius with no minimum size, so the
+   highlight keeps the same proportions to the wires at every zoom level. */
+#define NODE_HIGHLIGHT_SCALE 1.5f
+#define NODE_HIGHLIGHT_VIA_SCALE 2.4f /* a via's own ring is already 1.6x a plain dot */
+
+void render_wire_node_highlight(SDL_Renderer *renderer, const Camera *cam, const Circuit *circuit, int x, int y) {
+    int has_via = circuit_find_via_at(circuit, x, y) >= 0;
+    float r = connection_dot_radius_px(camera_cell_px(cam)) * (has_via ? NODE_HIGHLIGHT_VIA_SCALE : NODE_HIGHLIGHT_SCALE);
+    int sx, sy;
+    camera_grid_to_screen(cam, x, y, &sx, &sy);
+    SDL_SetRenderDrawColor(renderer, SELECTION_DOT_COLOR.r, SELECTION_DOT_COLOR.g, SELECTION_DOT_COLOR.b, 255);
+    draw_filled_circle(renderer, sx, sy, r);
+    /* see render_vias' matching comment - fades out smoothly instead of a
+       hard cutoff */
+    float inner_r = r * 0.5f;
+    float hole_fade = inner_r - 1.0f;
+    if (hole_fade < 0.0f) hole_fade = 0.0f;
+    if (hole_fade > 1.0f) hole_fade = 1.0f;
+    int hole_alpha = (int)(hole_fade * 255.0f);
+    if (has_via && hole_alpha > 0) {
+        SDL_SetRenderDrawColor(renderer, CANVAS_BG_COLOR.r, CANVAS_BG_COLOR.g, CANVAS_BG_COLOR.b, hole_alpha);
+        draw_filled_circle(renderer, sx, sy, inner_r);
+    }
 }
 
 /* An Input wire's terminal always shows what the user actually set it to
@@ -888,7 +919,7 @@ static void render_component_pin_dots(SDL_Renderer *renderer, const Camera *cam,
    TextLabel) - no pins, no nets, nothing electrical. Same light gray as
    IC_BORDER_COLOR (the app's one existing "neutral UI chrome" gray) rather
    than inventing a second one. */
-static const SDL_Color SECTION_COLOR = { 190, 190, 196, 255 };
+#define SECTION_COLOR (theme_current()->section)
 #define SECTION_LABEL_GAP_PX 6.0f  /* screen-space, at zoom 1.0 - see zoom_factor */
 #define SECTION_LOCK_ICON_PX 14.0f
 #define SECTION_HANDLE_PX 8.0f
@@ -1362,12 +1393,13 @@ int render_diagnostics_panel(SDL_Renderer *renderer, TTF_Font *font, int window_
            the very last thing drawn. */
         SDL_SetRenderDrawColor(renderer, col.r, col.g, col.b, 255);
         SDL_RenderFillRect(renderer, &chip);
-        SDL_SetRenderDrawColor(renderer, 20, 20, 22, 255);
+        SDL_Color chip_border = theme_current()->chip_border;
+        SDL_SetRenderDrawColor(renderer, chip_border.r, chip_border.g, chip_border.b, 255);
         SDL_RenderDrawRect(renderer, &chip);
 
         /* dark text - reads better on bright yellow/red chips than the
            usual near-white UI label color would */
-        SDL_Color text_col = { 25, 25, 28, 255 };
+        SDL_Color text_col = theme_current()->chip_text;
         text_util_draw(renderer, font, d->summary, chip.x + DIAG_CHIP_PAD_X, chip.y + (DIAG_CHIP_H - th) / 2, text_col);
 
         x += chip.w + DIAG_CHIP_MARGIN;
@@ -1432,13 +1464,14 @@ void render_diagnostic_tooltip(SDL_Renderer *renderer, TTF_Font *font, const Dia
     if (box_y + box_h > window_h) box_y = window_h - box_h - 4;
 
     SDL_Rect box = { box_x, box_y, box_w, box_h };
-    SDL_SetRenderDrawColor(renderer, 25, 25, 28, 240);
+    SDL_Color box_bg = theme_current()->tooltip_bg;
+    SDL_SetRenderDrawColor(renderer, box_bg.r, box_bg.g, box_bg.b, 240);
     SDL_RenderFillRect(renderer, &box);
     SDL_Color border = (diag->severity == DIAG_ERROR) ? DIAG_ERROR_COLOR : DIAG_WARNING_COLOR;
     SDL_SetRenderDrawColor(renderer, border.r, border.g, border.b, 255);
     SDL_RenderDrawRect(renderer, &box);
 
-    SDL_Color text_col = { 230, 230, 235, 255 };
+    SDL_Color text_col = theme_current()->tooltip_text;
     wrap_text(renderer, font, diag->detail, box_x + DIAG_TOOLTIP_PAD, box_y + DIAG_TOOLTIP_PAD, DIAG_TOOLTIP_MAX_W, &text_col);
 }
 
@@ -1462,11 +1495,12 @@ void render_via_tooltip(SDL_Renderer *renderer, TTF_Font *font, const char *laye
     if (box_y + box_h > window_h) box_y = window_h - box_h - 4;
 
     SDL_Rect box = { box_x, box_y, box_w, box_h };
-    SDL_SetRenderDrawColor(renderer, 25, 25, 28, 240);
+    SDL_Color box_bg = theme_current()->tooltip_bg;
+    SDL_SetRenderDrawColor(renderer, box_bg.r, box_bg.g, box_bg.b, 240);
     SDL_RenderFillRect(renderer, &box);
     SDL_SetRenderDrawColor(renderer, VIA_RING_COLOR.r, VIA_RING_COLOR.g, VIA_RING_COLOR.b, 255);
     SDL_RenderDrawRect(renderer, &box);
 
-    SDL_Color text_col = { 230, 230, 235, 255 };
+    SDL_Color text_col = theme_current()->tooltip_text;
     text_util_draw(renderer, font, text, box_x + DIAG_TOOLTIP_PAD, box_y + DIAG_TOOLTIP_PAD, text_col);
 }

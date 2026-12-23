@@ -3,6 +3,7 @@
 #include "data_editor.h"
 #include "ics/at28c64b.h"
 #include "text_util.h"
+#include "theme.h"
 
 #define BUTTON_MARGIN 6
 #define BUTTON_PADDING_X 14
@@ -30,19 +31,19 @@
 #define IMPORT_PADDING_X 8
 #define IMPORT_CLOSE_GAP 6
 
-static const SDL_Color BG_COLOR = { 32, 32, 36, 255 }; /* #202024, opaque - matches layer_panel.c/settings_panel.c */
-static const SDL_Color BORDER_COLOR = { 20, 20, 22, 255 };
-static const SDL_Color ADDR_COLOR = { 140, 140, 146, 255 }; /* dim/read-only, same as render.c's OUTPUT_LABEL_COLOR */
-static const SDL_Color HEADER_COLOR = { 190, 190, 196, 255 };
-static const SDL_Color BIT_BG = { 50, 50, 56, 255 };
-static const SDL_Color BIT_BG_HOVER = { 64, 64, 72, 255 };
-static const SDL_Color BIT_TEXT_COLOR = { 225, 225, 230, 255 };
-static const SDL_Color BUTTON_COLOR = { 60, 60, 66, 255 };
-static const SDL_Color BUTTON_COLOR_HOVER = { 76, 76, 84, 255 };
-static const SDL_Color BUTTON_COLOR_ACTIVE = { 70, 130, 200, 255 };
-static const SDL_Color TRACK_COLOR = { 26, 26, 30, 255 };
-static const SDL_Color THUMB_COLOR = { 90, 90, 98, 255 };
-static const SDL_Color THUMB_COLOR_HOVER = { 110, 110, 120, 255 };
+#define BG_COLOR (theme_current()->panel_bg)
+#define BORDER_COLOR (theme_current()->panel_border)
+#define ADDR_COLOR (theme_current()->text_dim) /* dim/read-only, same as render.c's OUTPUT_LABEL_COLOR */
+#define HEADER_COLOR (theme_current()->header_text)
+#define BIT_BG (theme_current()->button)
+#define BIT_BG_HOVER (theme_current()->button_hover)
+#define BIT_TEXT_COLOR (theme_current()->text)
+#define BUTTON_COLOR (theme_current()->bar_button)
+#define BUTTON_COLOR_HOVER (theme_current()->bar_button_hover)
+#define BUTTON_COLOR_ACTIVE (theme_current()->accent)
+#define TRACK_COLOR (theme_current()->scroll_track)
+#define THUMB_COLOR (theme_current()->scroll_thumb)
+#define THUMB_COLOR_HOVER (theme_current()->scroll_thumb_hover)
 
 void data_editor_init(DataEditor *de) {
     de->open = 0;

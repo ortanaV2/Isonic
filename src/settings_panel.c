@@ -5,34 +5,34 @@
 #include "settings_panel.h"
 #include "taskbar.h" /* TASKBAR_HEIGHT */
 #include "text_util.h"
+#include "theme.h"
 
-/* Palette duplicated verbatim from layer_panel.c/data_editor.c - deliberate,
-   same reasoning as everywhere else in this codebase (see layer_panel.c's
-   own comment on this). */
+/* Colors come from the current theme, the same fields layer_panel.c and
+   data_editor.c use. */
 /* Fully opaque (255, not data_editor.c's 245) - drawn over the dimming scrim
    instead of the bright circuit canvas, so the same slight translucency that
    reads as "solid" there would still show a hint of the darkened scrim
    through it here, looking like the popup itself was see-through. */
-static const SDL_Color BG_COLOR = { 32, 32, 36, 255 };
-static const SDL_Color BORDER_COLOR = { 20, 20, 22, 255 };
-static const SDL_Color HEADER_COLOR = { 190, 190, 196, 255 };
-static const SDL_Color TEXT_COLOR = { 225, 225, 230, 255 };
-static const SDL_Color DIM_TEXT_COLOR = { 140, 140, 146, 255 };
-static const SDL_Color BUTTON_BG = { 50, 50, 56, 255 };
-static const SDL_Color BUTTON_BG_HOVER = { 64, 64, 72, 255 };
-static const SDL_Color EDIT_HIGHLIGHT_COLOR = { 90, 170, 255, 255 };
+#define BG_COLOR (theme_current()->panel_bg)
+#define BORDER_COLOR (theme_current()->panel_border)
+#define HEADER_COLOR (theme_current()->header_text)
+#define TEXT_COLOR (theme_current()->text)
+#define DIM_TEXT_COLOR (theme_current()->text_dim)
+#define BUTTON_BG (theme_current()->button)
+#define BUTTON_BG_HOVER (theme_current()->button_hover)
+#define EDIT_HIGHLIGHT_COLOR (theme_current()->focus)
 /* The real "selected/active" blue used everywhere else (taskbar.c's active
    tool button, data_editor.c's BUTTON_COLOR_ACTIVE) - NOT the same as
    EDIT_HIGHLIGHT_COLOR above, which is a brighter blue meaning "this text
    field is focused," a different thing. The Corner toggle's selected option
    and Save's primary-action look both use this one. */
-static const SDL_Color ACTIVE_COLOR = { 70, 130, 200, 255 };
-static const SDL_Color ACTIVE_COLOR_HOVER = { 82, 145, 215, 255 };
+#define ACTIVE_COLOR (theme_current()->accent)
+#define ACTIVE_COLOR_HOVER (theme_current()->accent_hover)
 /* Warm red/orange for a keybind box actively listening for a keypress -
    visually distinct from EDIT_HIGHLIGHT_COLOR's "focused/editing" blue, so
    "I'm waiting for you to press a key" doesn't read as just another text
    field. */
-static const SDL_Color CAPTURING_COLOR = { 230, 90, 60, 255 };
+#define CAPTURING_COLOR (theme_current()->capturing)
 #define CLOSE_X_THICKNESS 1.8f /* matches layer_panel.c/data_editor.c's own close-X stroke weight exactly */
 
 #define MODAL_W 460
@@ -49,6 +49,7 @@ static const SDL_Color CAPTURING_COLOR = { 230, 90, 60, 255 };
 #define KEY_BOX_W 130
 #define FOOTER_BTN_MIN_W 70
 #define FOOTER_BTN_PAD_X 16
+#define SAVED_LABEL_MS 1500 /* how long Save reads "Saved" after a successful save */
 
 static int point_in(const SDL_Rect *r, int x, int y) {
     return r->w > 0 && x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h;
@@ -111,6 +112,15 @@ static void commit_autosave_field(SettingsPanel *sp) {
     SDL_StopTextInput();
 }
 
+/* Whether Save has anything to do. A number still being typed into the
+   autosave field counts too, since clicking Save commits it first. */
+static int has_unsaved_changes(const SettingsPanel *sp) {
+    if (sp->save_failed) return 1;
+    Settings pending = sp->working;
+    if (sp->autosave_editing) pending.autosave_minutes = atoi(sp->autosave_edit_buf);
+    return !settings_equal(&pending, sp->live);
+}
+
 void settings_panel_init(SettingsPanel *sp, Settings *live) {
     memset(sp, 0, sizeof(*sp));
     sp->live = live;
@@ -121,15 +131,13 @@ void settings_panel_init(SettingsPanel *sp, Settings *live) {
 void settings_panel_open(SettingsPanel *sp) {
     sp->open = 1;
     sp->working = *sp->live; /* reseed from whatever's actually live - discards any never-saved edits from last time */
+    sp->saved_shown = 0;
     sp->autosave_editing = 0;
     sp->capturing_action = -1;
 }
 
-static void draw_button(SDL_Renderer *renderer, TTF_Font *font, const SDL_Rect *r, const char *label,
-                         int active, int hovered) {
-    SDL_Color bg;
-    if (active) bg = hovered ? ACTIVE_COLOR_HOVER : ACTIVE_COLOR;
-    else bg = hovered ? BUTTON_BG_HOVER : BUTTON_BG;
+static void draw_button_colored(SDL_Renderer *renderer, TTF_Font *font, const SDL_Rect *r, const char *label,
+                                 SDL_Color bg, SDL_Color text_col) {
     SDL_SetRenderDrawColor(renderer, bg.r, bg.g, bg.b, 255);
     SDL_RenderFillRect(renderer, r);
     SDL_SetRenderDrawColor(renderer, BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, 255);
@@ -137,8 +145,16 @@ static void draw_button(SDL_Renderer *renderer, TTF_Font *font, const SDL_Rect *
     if (font != NULL && label != NULL) {
         int tw = 0, th = 0;
         text_util_measure(font, label, &tw, &th);
-        text_util_draw(renderer, font, label, r->x + (r->w - tw) / 2, r->y + (r->h - 14) / 2, TEXT_COLOR);
+        text_util_draw(renderer, font, label, r->x + (r->w - tw) / 2, r->y + (r->h - 14) / 2, text_col);
     }
+}
+
+static void draw_button(SDL_Renderer *renderer, TTF_Font *font, const SDL_Rect *r, const char *label,
+                         int active, int hovered) {
+    SDL_Color bg;
+    if (active) bg = hovered ? ACTIVE_COLOR_HOVER : ACTIVE_COLOR;
+    else bg = hovered ? BUTTON_BG_HOVER : BUTTON_BG;
+    draw_button_colored(renderer, font, r, label, bg, TEXT_COLOR);
 }
 
 void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel *sp, int window_w, int window_h,
@@ -149,12 +165,18 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
        layer_panel_render - built up from the rows actually drawn, rather
        than a hardcoded guess that could drift out of sync with the layout
        below. */
-    int content_h = HEADER_H + ROW_H * 5 + SECTION_GAP + ROW_H + ROW_H * KEYBIND_ACTION_COUNT + FOOTER_GAP + FOOTER_H + ROW_PAD_X;
+    int content_h = HEADER_H + ROW_H * 6 + SECTION_GAP + ROW_H + ROW_H * KEYBIND_ACTION_COUNT + FOOTER_GAP + FOOTER_H + ROW_PAD_X;
     int modal_w = MODAL_W;
     int modal_x = (window_w - modal_w) / 2;
     if (modal_x < 8) modal_x = 8;
     int modal_y = (window_h - content_h) / 2;
-    if (modal_y < TASKBAR_HEIGHT + 8) modal_y = TASKBAR_HEIGHT + 8;
+    if (modal_y < TASKBAR_HEIGHT + 8) {
+        /* stay below the taskbar while there's room, but in a low window
+           cover it rather than push Save off the bottom edge */
+        modal_y = window_h - content_h - 8;
+        if (modal_y > TASKBAR_HEIGHT + 8) modal_y = TASKBAR_HEIGHT + 8;
+        if (modal_y < 8) modal_y = 8;
+    }
     sp->modal_rect = (SDL_Rect){ modal_x, modal_y, modal_w, content_h };
 
     /* Dimming scrim over the whole window - the one thing that visually
@@ -197,7 +219,8 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
         }
         sp->autosave_field_rect = (SDL_Rect){ right_x - FIELD_W, row.y + (ROW_H - BTN_H) / 2, FIELD_W, BTN_H };
         int editing = sp->autosave_editing;
-        SDL_SetRenderDrawColor(renderer, 20, 20, 22, 255);
+        SDL_Color field_bg = theme_current()->field_bg;
+        SDL_SetRenderDrawColor(renderer, field_bg.r, field_bg.g, field_bg.b, 255);
         SDL_RenderFillRect(renderer, &sp->autosave_field_rect);
         SDL_Color field_border = editing ? EDIT_HIGHLIGHT_COLOR : BORDER_COLOR;
         SDL_SetRenderDrawColor(renderer, field_border.r, field_border.g, field_border.b, 255);
@@ -213,6 +236,21 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
             }
             text_util_draw(renderer, font, text, sp->autosave_field_rect.x + 6, sp->autosave_field_rect.y + 4, TEXT_COLOR);
             if (editing) draw_text_cursor(renderer, font, text, sp->autosave_field_rect.x + 6, sp->autosave_field_rect.y + 4);
+        }
+        y += ROW_H;
+    }
+
+    /* Color theme - like everything else here, only applied by Save */
+    {
+        SDL_Rect row = { sp->modal_rect.x, y, modal_w, ROW_H };
+        if (font != NULL) {
+            text_util_draw(renderer, font, "Color Theme", row.x + ROW_PAD_X, row.y + (ROW_H - 14) / 2, TEXT_COLOR);
+        }
+        for (int i = 0; i < THEME_COUNT; i++) {
+            SDL_Rect *r = &sp->theme_rects[i];
+            *r = (SDL_Rect){ right_x - (THEME_COUNT - i) * TOGGLE_W - (THEME_COUNT - 1 - i) * 4,
+                             row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
+            draw_button(renderer, font, r, theme_name((ThemeId)i), sp->working.theme == i, point_in(r, hover_x, hover_y));
         }
         y += ROW_H;
     }
@@ -307,15 +345,23 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
     }
 
     y += FOOTER_GAP;
-    int save_w = button_w_for_label(font, "Save");
+    int save_w = button_w_for_label(font, "Saved"); /* the wider of its two labels, so it never changes size */
     int reset_w = button_w_for_label(font, "Reset Default");
     sp->save_button_rect = (SDL_Rect){ right_x - save_w, y, save_w, FOOTER_H };
     sp->reset_button_rect = (SDL_Rect){ sp->save_button_rect.x - 10 - reset_w, y, reset_w, FOOTER_H };
     draw_button(renderer, font, &sp->reset_button_rect, "Reset Default", 0, point_in(&sp->reset_button_rect, hover_x, hover_y));
-    /* Save reads as the primary action - the accent fill it'd get from
-       draw_button's own "active" styling (the real selected/active blue,
-       ACTIVE_COLOR) is a deliberate reuse, not a real toggle state. */
-    draw_button(renderer, font, &sp->save_button_rect, "Save", 1, point_in(&sp->save_button_rect, hover_x, hover_y));
+    /* With something to save, Save reads as the primary action - the accent
+       fill it gets from draw_button's own "active" styling (the real
+       selected/active blue, ACTIVE_COLOR) is a deliberate reuse, not a real
+       toggle state. Otherwise it's greyed out with no hover reaction. */
+    if (sp->saved_shown && SDL_GetTicks() - sp->saved_tick >= SAVED_LABEL_MS) sp->saved_shown = 0;
+    if (has_unsaved_changes(sp)) {
+        draw_button(renderer, font, &sp->save_button_rect, "Save", 1, point_in(&sp->save_button_rect, hover_x, hover_y));
+    } else if (sp->saved_shown) {
+        draw_button_colored(renderer, font, &sp->save_button_rect, "Saved", BUTTON_BG, TEXT_COLOR);
+    } else {
+        draw_button_colored(renderer, font, &sp->save_button_rect, "Save", BUTTON_BG, DIM_TEXT_COLOR);
+    }
 
     SDL_SetRenderDrawColor(renderer, BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, 255);
     SDL_RenderDrawRect(renderer, &sp->modal_rect);
@@ -330,12 +376,15 @@ SettingsPanelClickResult settings_panel_handle_click(SettingsPanel *sp, int x, i
     if (!sp->open) return SETTINGS_PANEL_CLICK_MISS;
 
     if (sp->autosave_editing && !point_in(&sp->autosave_field_rect, x, y)) {
+        /* deliberately not swallowed - the click goes on to do whatever it
+           landed on, so typing a number and clicking Save takes one click */
         commit_autosave_field(sp);
-        return SETTINGS_PANEL_CLICK_CONSUMED;
     }
     if (sp->capturing_action != -1) {
-        sp->capturing_action = -1; /* a mouse click isn't a valid keybind - cancel and swallow this click */
-        return SETTINGS_PANEL_CLICK_CONSUMED;
+        /* a mouse click isn't a valid keybind - cancel and swallow this
+           click, except on Save, which must never look like it did nothing */
+        sp->capturing_action = -1;
+        if (!point_in(&sp->save_button_rect, x, y)) return SETTINGS_PANEL_CLICK_CONSUMED;
     }
 
     if (point_in(&sp->close_rect, x, y)) {
@@ -356,6 +405,12 @@ SettingsPanelClickResult settings_panel_handle_click(SettingsPanel *sp, int x, i
         sp->autosave_edit_len = (int)strlen(sp->autosave_edit_buf);
         SDL_StartTextInput();
         return SETTINGS_PANEL_CLICK_CONSUMED;
+    }
+    for (int i = 0; i < THEME_COUNT; i++) {
+        if (point_in(&sp->theme_rects[i], x, y)) {
+            sp->working.theme = i;
+            return SETTINGS_PANEL_CLICK_CONSUMED;
+        }
     }
     if (point_in(&sp->corner_left_rect, x, y)) {
         sp->working.layer_panel_anchor_left = 1;
@@ -396,9 +451,12 @@ SettingsPanelClickResult settings_panel_handle_click(SettingsPanel *sp, int x, i
         }
     }
     if (point_in(&sp->save_button_rect, x, y)) {
+        if (!has_unsaved_changes(sp)) return SETTINGS_PANEL_CLICK_CONSUMED;
         *sp->live = sp->working;
-        settings_save(sp->live);
-        return SETTINGS_PANEL_CLICK_CONSUMED;
+        sp->save_failed = !settings_save(sp->live);
+        sp->saved_shown = !sp->save_failed;
+        sp->saved_tick = SDL_GetTicks();
+        return sp->save_failed ? SETTINGS_PANEL_CLICK_SAVE_FAILED : SETTINGS_PANEL_CLICK_CONSUMED;
     }
     if (point_in(&sp->reset_button_rect, x, y)) {
         settings_defaults(&sp->working);

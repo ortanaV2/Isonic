@@ -50,6 +50,11 @@ void render_wire_preview(SDL_Renderer *renderer, const Camera *cam, int fx, int 
 void render_ic_ghost(SDL_Renderer *renderer, TTF_Font *font_large, const Camera *cam, const IC_Def *def,
                       int grid_x, int grid_y, int rotation, int valid);
 
+/* Enlarged dot over the wire node (endpoint/junction) that is being dragged
+   or that a click would grab - see app_active_wire_node in app.h. A via
+   sitting on the node keeps its ring shape. */
+void render_wire_node_highlight(SDL_Renderer *renderer, const Camera *cam, const Circuit *circuit, int x, int y);
+
 /* Ghost preview shown while TOOL_VIA is active and the cursor is snapped to
    an existing wire node (see circuit_find_wire_node_near), or a copied via
    following the cursor as part of a paste ghost (see render_paste_ghost in

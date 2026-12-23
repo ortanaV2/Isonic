@@ -652,7 +652,10 @@ static void handle_via_tool_click(App *app, float fx, float fy) {
    define-before-use order this file otherwise relies on throughout). */
 static int find_text_label_at(App *app, int mx, int my);
 
-static void handle_right_click(App *app, int mx, int my, float fx, float fy) {
+/* Deletes the single topmost thing at the given position, whether or not
+   it's selected - shared by right-click and by Delete/Backspace with
+   nothing selected (see delete_hovered). */
+static void delete_element_at(App *app, int mx, int my, float fx, float fy) {
     /* vias sit at exact grid vertices, same lattice-point matching pins
        use - checked first since a via is the most precise target that
        could be under the cursor, same precedence node-picking gets over
@@ -704,6 +707,25 @@ static void handle_right_click(App *app, int mx, int my, float fx, float fy) {
         circuit_remove_text_label(&app->circuit, text_label_id);
         push_undo(app);
     }
+}
+
+/* Delete/Backspace with nothing selected: removes whatever is under the
+   cursor instead. Does nothing while a left-drag gesture is in progress, or
+   while the cursor is outside the window or over a panel - the element
+   behind a panel isn't what's being pointed at. */
+static void delete_hovered(App *app) {
+    if (app->drag_kind != DRAG_NONE || app->wiring || app->marquee_active || app->section_dragging) return;
+    if (SDL_GetMouseFocus() != app->window) return;
+    int mx, my;
+    app_get_mouse_state(app, &mx, &my);
+    if (my < TASKBAR_HEIGHT || taskbar_covers_point(&app->taskbar, mx, my) ||
+        data_editor_covers_point(&app->data_editor, mx, my) ||
+        layer_panel_covers_point(&app->layer_panel, mx, my)) {
+        return;
+    }
+    float fx, fy;
+    camera_screen_to_grid_f(&app->camera, mx, my, &fx, &fy);
+    delete_element_at(app, mx, my, fx, fy);
 }
 
 /* Snapshots which wire endpoints currently sit exactly on one of the given
@@ -1751,6 +1773,37 @@ static void handle_left_click(App *app, int mx, int my, int gx, int gy, float fx
     begin_marquee_select(app, mx, my);
 }
 
+/* Mirrors handle_left_click's TOOL_SELECT order: everything it checks before
+   node-picking also hides the node here, so the highlight never promises a
+   grab that a click wouldn't perform. */
+int app_active_wire_node(App *app, int mx, int my, int *out_x, int *out_y) {
+    if (app->drag_kind == DRAG_WIRE_NODE) {
+        if (app->drag_node_count == 0) return 0;
+        const Wire *w = &app->circuit.wires[app->drag_node_wire_id[0]];
+        if (!w->in_use) return 0;
+        int at_from = app->drag_node_wire_end[0] == 0;
+        *out_x = at_from ? w->from_x : w->to_x;
+        *out_y = at_from ? w->from_y : w->to_y;
+        return 1;
+    }
+
+    if (app->active_tool != TOOL_SELECT || app->pasting || app->drag_kind != DRAG_NONE || app->marquee_active) return 0;
+    if (my < TASKBAR_HEIGHT || taskbar_covers_point(&app->taskbar, mx, my) ||
+        data_editor_covers_point(&app->data_editor, mx, my) ||
+        layer_panel_covers_point(&app->layer_panel, mx, my) ||
+        settings_panel_covers_point(&app->settings_panel, mx, my)) {
+        return 0;
+    }
+    int id, extra;
+    if (find_input_terminal_at(app, mx, my) >= 0 || find_section_handle_at(app, mx, my, &id, &extra) ||
+        find_section_label_or_lock_at(app, mx, my, &id, &extra) || find_text_label_at(app, mx, my) >= 0) {
+        return 0;
+    }
+    float fx, fy;
+    camera_screen_to_grid_f(&app->camera, mx, my, &fx, &fy);
+    return find_wire_node_at(app, fx, fy, out_x, out_y);
+}
+
 static void finish_wire(App *app, int gx, int gy) {
     app->wiring = 0;
     int new_id;
@@ -1885,7 +1938,11 @@ void app_handle_event(App *app, const SDL_Event *event) {
                    clicks on the File/Settings buttons themselves (clicking
                    File while Settings is open should just close Settings,
                    not also open the File dropdown that same click). */
-                if (settings_panel_handle_click(&app->settings_panel, mx, my) != SETTINGS_PANEL_CLICK_MISS) break;
+                SettingsPanelClickResult settings_result = settings_panel_handle_click(&app->settings_panel, mx, my);
+                if (settings_result == SETTINGS_PANEL_CLICK_SAVE_FAILED) {
+                    platform_show_error(app->window, "Could not write the settings file. The changes only apply until Isonic is closed.");
+                }
+                if (settings_result != SETTINGS_PANEL_CLICK_MISS) break;
                 if (handle_taskbar_click(app, mx, my)) break;
                 if (handle_data_editor_click(app, mx, my)) break;
                 if (handle_layer_panel_click(app, mx, my, event->button.clicks >= 2)) break;
@@ -1917,7 +1974,7 @@ void app_handle_event(App *app, const SDL_Event *event) {
                 if (event->button.clicks >= 2) camera_init(&app->camera);
                 app->panning = 1;
             } else if (event->button.button == SDL_BUTTON_RIGHT) {
-                handle_right_click(app, mx, my, fx, fy);
+                delete_element_at(app, mx, my, fx, fy);
             }
             break;
         }
@@ -2158,7 +2215,11 @@ void app_handle_event(App *app, const SDL_Event *event) {
             int no_ctrl = !(event->key.keysym.mod & KMOD_CTRL);
 
             if (sc == SDL_SCANCODE_DELETE || sc == SDL_SCANCODE_BACKSPACE) {
-                delete_selection(app);
+                /* key repeat is ignored for the hover case - holding the key
+                   a moment too long after deleting a selection must not go
+                   on to delete whatever the cursor happens to rest on */
+                if (selection_count(app) > 0) delete_selection(app);
+                else if (!event->key.repeat) delete_hovered(app);
             } else if (sc == SDL_SCANCODE_ESCAPE) {
                 handle_escape(app);
             } else if (key == app->settings.keybind[KEYBIND_WIRE] && no_ctrl) {
