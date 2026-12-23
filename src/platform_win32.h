@@ -2,6 +2,7 @@
 #define ISONIC_PLATFORM_WIN32_H
 
 #include <stddef.h>
+#include <stdio.h>
 #include <SDL2/SDL.h>
 
 /* Thin OS-integration boundary - native file dialogs, a native confirm
@@ -24,6 +25,8 @@ typedef enum {
 /* Native "Open" file picker filtered to *.isonic. Returns 1 and fills
    out_path if the user picked a file, 0 if they cancelled. */
 int platform_open_file_dialog(SDL_Window *window, char *out_path, size_t out_cap);
+/* Same, but filtered to EEPROM data files (*.txt). */
+int platform_open_data_file_dialog(SDL_Window *window, char *out_path, size_t out_cap);
 /* Native "Save As" file picker, same filter, appends .isonic if the user
    didn't type an extension. Returns 1 and fills out_path, 0 if cancelled. */
 int platform_save_file_dialog(SDL_Window *window, char *out_path, size_t out_cap);
@@ -37,6 +40,14 @@ void platform_show_error(SDL_Window *window, const char *message);
    process, own blank document) - fire and forget, doesn't wait and doesn't
    affect the current window/document at all. */
 void platform_spawn_new_instance(void);
+
+/* Forces everything written to f so far onto the physical disk, not just into
+   the OS cache. Returns 1 on success. */
+int platform_flush_to_disk(FILE *f);
+/* Renames from to to in one step, replacing to if it exists - to is always
+   either the complete old or the complete new file, never something in
+   between. Returns 1 on success, 0 with both files left as they were. */
+int platform_replace_file(const char *from, const char *to);
 
 /* Fills out with the full path to the per-user settings file
    (%APPDATA%\Isonic\settings.ini), creating the Isonic directory first if

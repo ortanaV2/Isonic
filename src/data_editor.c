@@ -27,6 +27,8 @@
 #define SCROLLBAR_MIN_THUMB_H 20
 #define ROW_HIGHLIGHT_SCROLLBAR_GAP 6 /* breathing room between the current-address highlight and the scrollbar */
 #define CLOSE_X_THICKNESS 1.8f
+#define IMPORT_PADDING_X 8
+#define IMPORT_CLOSE_GAP 6
 
 static const SDL_Color BG_COLOR = { 32, 32, 36, 255 }; /* #202024, opaque - matches layer_panel.c/settings_panel.c */
 static const SDL_Color BORDER_COLOR = { 20, 20, 22, 255 };
@@ -48,6 +50,7 @@ void data_editor_init(DataEditor *de) {
     de->scroll_row = 0;
     de->button_rect = (SDL_Rect){ 0, 0, 0, 0 };
     de->panel_rect = (SDL_Rect){ 0, 0, 0, 0 };
+    de->import_rect = (SDL_Rect){ 0, 0, 0, 0 };
     de->body_rect = (SDL_Rect){ 0, 0, 0, 0 };
     de->scrollbar_rect = (SDL_Rect){ 0, 0, 0, 0 };
     de->thumb_rect = (SDL_Rect){ 0, 0, 0, 0 };
@@ -229,6 +232,22 @@ void data_editor_render(SDL_Renderer *renderer, TTF_Font *font, DataEditor *de, 
                      de->close_rect.x + 5, de->close_rect.y + de->close_rect.h - 5,
                      CLOSE_X_THICKNESS, BIT_TEXT_COLOR);
 
+    /* Import button, just left of the X */
+    int import_tw = 0, import_th = 0;
+    if (font != NULL) text_util_measure(font, "Import", &import_tw, &import_th);
+    int import_w = import_tw + IMPORT_PADDING_X * 2;
+    de->import_rect = (SDL_Rect){ de->close_rect.x - IMPORT_CLOSE_GAP - import_w, de->close_rect.y,
+                                   import_w, close_size };
+    SDL_Color import_col = point_in(&de->import_rect, hover_x, hover_y) ? BIT_BG_HOVER : BIT_BG;
+    SDL_SetRenderDrawColor(renderer, import_col.r, import_col.g, import_col.b, 255);
+    SDL_RenderFillRect(renderer, &de->import_rect);
+    SDL_SetRenderDrawColor(renderer, BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, 255);
+    SDL_RenderDrawRect(renderer, &de->import_rect);
+    if (font != NULL) {
+        text_util_draw(renderer, font, "Import", de->import_rect.x + IMPORT_PADDING_X,
+                       de->import_rect.y + (de->import_rect.h - import_th) / 2, BIT_TEXT_COLOR);
+    }
+
     SDL_SetRenderDrawColor(renderer, BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, 255);
     SDL_RenderDrawLine(renderer, de->panel_rect.x, de->panel_rect.y + HEADER_H,
                         de->panel_rect.x + de->panel_rect.w, de->panel_rect.y + HEADER_H);
@@ -326,7 +345,7 @@ int data_editor_covers_point(const DataEditor *de, int x, int y) {
     return 0;
 }
 
-int data_editor_handle_click(DataEditor *de, Component *eligible, int x, int y) {
+DataEditorClickResult data_editor_handle_click(DataEditor *de, Component *eligible, int x, int y) {
     if (eligible != NULL && point_in(&de->button_rect, x, y)) {
         if (de->open && de->editing == eligible) {
             /* clicking the button for the EEPROM already open closes it */
@@ -340,16 +359,17 @@ int data_editor_handle_click(DataEditor *de, Component *eligible, int x, int y) 
             de->open = 1;
             de->editing = eligible;
         }
-        return 1;
+        return DATA_EDITOR_CLICK_CONSUMED;
     }
-    if (!de->open || de->editing == NULL) return 0;
-    if (!point_in(&de->panel_rect, x, y)) return 0;
+    if (!de->open || de->editing == NULL) return DATA_EDITOR_CLICK_MISS;
+    if (!point_in(&de->panel_rect, x, y)) return DATA_EDITOR_CLICK_MISS;
 
     if (point_in(&de->close_rect, x, y)) {
         de->open = 0;
         de->editing = NULL;
-        return 1;
+        return DATA_EDITOR_CLICK_CONSUMED;
     }
+    if (point_in(&de->import_rect, x, y)) return DATA_EDITOR_CLICK_IMPORT;
     if (point_in(&de->scrollbar_rect, x, y)) {
         /* jump straight to the clicked position (thumb center lands under
            the cursor) and start a drag, so a click that's slightly off the
@@ -359,25 +379,25 @@ int data_editor_handle_click(DataEditor *de, Component *eligible, int x, int y) 
         if (max_scroll < 0) max_scroll = 0;
         de->scroll_row = scroll_row_for_thumb_y(de, y - de->thumb_rect.h / 2, max_scroll);
         de->dragging_scrollbar = 1;
-        return 1;
+        return DATA_EDITOR_CLICK_CONSUMED;
     }
-    if (y < de->body_rect.y) return 1; /* header - consumed, nothing else to act on */
+    if (y < de->body_rect.y) return DATA_EDITOR_CLICK_CONSUMED; /* header - consumed, nothing else to act on */
 
     int row = (y - de->body_rect.y) / de->row_h;
     int addr = de->scroll_row + row;
-    if (addr < 0 || addr >= AT28C64B_SIZE) return 1;
+    if (addr < 0 || addr >= AT28C64B_SIZE) return DATA_EDITOR_CLICK_CONSUMED;
 
     int rel_x = x - de->col_bits_x;
-    if (rel_x < 0) return 1;
+    if (rel_x < 0) return DATA_EDITOR_CLICK_CONSUMED;
     int bit = rel_x / (BIT_W + BIT_GAP);
-    if (bit < 0 || bit >= 8) return 1;
-    if (rel_x - bit * (BIT_W + BIT_GAP) >= BIT_W) return 1; /* clicked the gap between boxes */
+    if (bit < 0 || bit >= 8) return DATA_EDITOR_CLICK_CONSUMED;
+    if (rel_x - bit * (BIT_W + BIT_GAP) >= BIT_W) return DATA_EDITOR_CLICK_CONSUMED; /* clicked the gap between boxes */
 
     unsigned char *mem = ic_at28c64b_memory(de->editing);
-    if (mem == NULL) return 1;
+    if (mem == NULL) return DATA_EDITOR_CLICK_CONSUMED;
     int bit_index = 7 - bit;
     mem[addr] ^= (unsigned char)(1 << bit_index);
-    return 1;
+    return DATA_EDITOR_CLICK_CHANGED;
 }
 
 int data_editor_handle_wheel(DataEditor *de, int x, int y, int wheel_y) {

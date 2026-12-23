@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include <string.h>
 #include "at28c64b.h"
 #include "../ic_registry.h"
@@ -48,35 +49,60 @@ static const IC_PinDef k_at28c64b_pins[28] = {
 static const int k_addr_idx[13] = { 9, 8, 7, 6, 5, 4, 3, 2, 24, 23, 20, 22, 1 }; /* A0..A12 */
 static const int k_io_idx[8] = { 10, 11, 12, 14, 15, 16, 17, 18 };              /* IO0..IO7 */
 
-/* Per-instance memory, kept OUTSIDE Component/Circuit entirely: a real
-   8KB-per-chip array embedded in Component would balloon Circuit (256
-   component slots) by ~2MB, and App - which holds a Circuit - is a plain
-   stack-local in main(), nowhere near that much stack headroom. Instead each
-   placed AT28C64B lazily claims one slot of this small fixed pool the first
-   time its eval() ever runs, remembering which slot as a single byte in its
-   own 4-byte seq_state (see IC_SEQ_STATE_BYTES in component.h) - byte 0 is
-   an "already claimed a slot" flag (0 on a freshly placed/zeroed component,
-   which component_init_ic's memset already gives us for free), byte 1 is
-   the slot index itself, byte 2 is the last-seen WE# level (for edge
-   detection in clock_edge, same pattern as the 4040 counter's own prev-CLK
-   byte), byte 3 is the last I/O bus value seen while a write was actually in
-   progress (see at28c64b_eval's write-in-progress branch) - clock_edge reads
-   this instead of the live bus at the WE# edge itself. 16 chips is far more
-   than a hobby CPU build would ever place at once; instances beyond that
-   share slot 0 rather than reading/writing out of bounds - wrong, but
-   harmless to anything else in the circuit. */
-#define AT28C64B_MAX_INSTANCES 16
-static unsigned char g_at28c64b_mem[AT28C64B_MAX_INSTANCES][AT28C64B_SIZE];
-static int g_at28c64b_next_slot = 0;
+/* Per-instance memory, kept OUTSIDE Component/Circuit entirely: 8KB embedded
+   in every Component would balloon Circuit (and each of undo.c's snapshots of
+   it). Each AT28C64B instead owns one heap-allocated slot, claimed when it's
+   placed (see circuit_add_ic) and identified by its own seq_state (see
+   IC_SEQ_STATE_BYTES in component.h):
+     bytes 0-1  slot index + 1, little endian (0 = no slot claimed yet, which
+                is what component_init_ic's memset already gives us for free)
+     byte 2     last-seen WE# level, for edge detection in clock_edge
+     byte 3     last I/O bus value seen while a write was in progress (see
+                at28c64b_eval's write-in-progress branch)
 
-static int at28c64b_slot_for(unsigned char *state) {
-    if (state[0] != 0) return state[1];
-    int slot = (g_at28c64b_next_slot < AT28C64B_MAX_INSTANCES) ? g_at28c64b_next_slot : 0;
-    if (g_at28c64b_next_slot < AT28C64B_MAX_INSTANCES) g_at28c64b_next_slot++;
-    memset(g_at28c64b_mem[slot], 0xFF, AT28C64B_SIZE); /* factory-erased, same as real NOR EEPROM */
-    state[0] = 1;
-    state[1] = (unsigned char)slot;
-    return slot;
+   The table grows on demand, so two chips never share a slot. A deleted
+   chip's slot is deliberately NOT freed right away - undo snapshots carry the
+   slot index too, and undoing the delete must bring the contents back. Slots
+   are only freed once nothing can refer to them anymore, see
+   ic_at28c64b_release and ic_at28c64b_release_unused. */
+#define AT28C64B_MAX_SLOTS 0xFFFE /* largest count whose index + 1 fits bytes 0-1 */
+static unsigned char **g_slots; /* NULL entries are free */
+static int g_slot_count;
+
+/* This instance's slot index, or -1 if it has none. */
+static int at28c64b_slot_index(const unsigned char *state) {
+    int slot = (state[0] | (state[1] << 8)) - 1;
+    return (slot < g_slot_count && slot >= 0 && g_slots[slot] != NULL) ? slot : -1;
+}
+
+/* This instance's memory, claiming a factory-erased slot first if it has none.
+   NULL only if out of memory - never another chip's slot. */
+static unsigned char *at28c64b_mem_for(unsigned char *state) {
+    int slot = at28c64b_slot_index(state);
+    if (slot >= 0) return g_slots[slot];
+
+    for (slot = 0; slot < g_slot_count && g_slots[slot] != NULL; slot++) {}
+    if (slot == g_slot_count) {
+        if (g_slot_count >= AT28C64B_MAX_SLOTS) return NULL;
+        int new_count = g_slot_count > 0 ? g_slot_count * 2 : 16;
+        if (new_count > AT28C64B_MAX_SLOTS) new_count = AT28C64B_MAX_SLOTS;
+        unsigned char **grown = realloc(g_slots, (size_t)new_count * sizeof(*grown));
+        if (grown == NULL) return NULL;
+        for (int i = g_slot_count; i < new_count; i++) grown[i] = NULL;
+        g_slots = grown;
+        g_slot_count = new_count;
+    }
+
+    unsigned char *mem = malloc(AT28C64B_SIZE);
+    if (mem == NULL) return NULL;
+    memset(mem, 0xFF, AT28C64B_SIZE); /* factory-erased, same as the real chip */
+    g_slots[slot] = mem;
+    state[0] = (unsigned char)((slot + 1) & 0xFF);
+    state[1] = (unsigned char)((slot + 1) >> 8);
+    /* not the zeroed default, which reads as SIG_LOW: a chip dropped onto a
+       WE# line that's already HIGH would see a bogus rising edge and write */
+    state[2] = SIG_UNKNOWN;
+    return mem;
 }
 
 /* Address bits below SIG_HIGH are all treated as 0 (LOW/UNKNOWN/CONFLICT
@@ -103,7 +129,7 @@ static int at28c64b_address(const SignalValue *v) {
    commit, clock_edge() too - see at28c64b_clock_edge's comment on why the
    write path needs to re-drive the bus itself instead of waiting for next
    frame's eval() to catch up. */
-static void at28c64b_drive_io(SignalValue *v, int slot) {
+static void at28c64b_drive_io(SignalValue *v, const unsigned char *mem) {
     SignalValue ce = v[19];
     SignalValue oe = v[21];
     SignalValue we = v[26];
@@ -112,12 +138,12 @@ static void at28c64b_drive_io(SignalValue *v, int slot) {
         for (int i = 0; i < 8; i++) v[k_io_idx[i]] = SIG_CONFLICT;
         return;
     }
-    if (ce != SIG_LOW || oe != SIG_LOW || we != SIG_HIGH) {
+    if (mem == NULL || ce != SIG_LOW || oe != SIG_LOW || we != SIG_HIGH) {
         for (int i = 0; i < 8; i++) v[k_io_idx[i]] = SIG_HIZ;
         return;
     }
 
-    unsigned char byte = g_at28c64b_mem[slot][at28c64b_address(v)];
+    unsigned char byte = mem[at28c64b_address(v)];
     for (int i = 0; i < 8; i++) {
         v[k_io_idx[i]] = (byte & (1 << i)) ? SIG_HIGH : SIG_LOW;
     }
@@ -125,7 +151,7 @@ static void at28c64b_drive_io(SignalValue *v, int slot) {
 
 static void at28c64b_eval(SignalValue *v, int pin_count, unsigned char *state) {
     (void)pin_count;
-    int slot = at28c64b_slot_for(state);
+    unsigned char *mem = at28c64b_mem_for(state);
 
     SignalValue ce = v[19];
     SignalValue we = v[26];
@@ -149,7 +175,7 @@ static void at28c64b_eval(SignalValue *v, int pin_count, unsigned char *state) {
         state[3] = byte;
     }
 
-    at28c64b_drive_io(v, slot);
+    at28c64b_drive_io(v, mem);
 }
 
 /* Write path: real datasheet behavior is "address is latched by whichever of
@@ -178,15 +204,15 @@ static void at28c64b_eval(SignalValue *v, int pin_count, unsigned char *state) {
    new byte on the frame after. */
 static void at28c64b_clock_edge(SignalValue *v, int pin_count, unsigned char *state) {
     (void)pin_count;
-    int slot = at28c64b_slot_for(state);
+    unsigned char *mem = at28c64b_mem_for(state);
 
     SignalValue ce = v[19];
     SignalValue we = v[26];
     SignalValue prev_we = (SignalValue)state[2];
 
-    if (ce == SIG_LOW && prev_we == SIG_LOW && we == SIG_HIGH) {
-        g_at28c64b_mem[slot][at28c64b_address(v)] = state[3];
-        at28c64b_drive_io(v, slot);
+    if (mem != NULL && ce == SIG_LOW && prev_we == SIG_LOW && we == SIG_HIGH) {
+        mem[at28c64b_address(v)] = state[3];
+        at28c64b_drive_io(v, mem);
     }
 
     state[2] = (unsigned char)we;
@@ -210,7 +236,33 @@ int ic_at28c64b_is(const Component *c) {
 
 unsigned char *ic_at28c64b_memory(Component *c) {
     if (!ic_at28c64b_is(c)) return NULL;
-    return g_at28c64b_mem[at28c64b_slot_for(c->seq_state)];
+    return at28c64b_mem_for(c->seq_state);
+}
+
+void ic_at28c64b_release(Component *c) {
+    if (!ic_at28c64b_is(c)) return;
+    int slot = at28c64b_slot_index(c->seq_state);
+    if (slot >= 0) {
+        free(g_slots[slot]);
+        g_slots[slot] = NULL;
+    }
+    c->seq_state[0] = 0;
+    c->seq_state[1] = 0;
+}
+
+void ic_at28c64b_release_unused(const Component *components, int count) {
+    for (int slot = 0; slot < g_slot_count; slot++) {
+        if (g_slots[slot] == NULL) continue;
+        int used = 0;
+        for (int i = 0; i < count && !used; i++) {
+            const Component *c = &components[i];
+            used = c->in_use && ic_at28c64b_is(c) && at28c64b_slot_index(c->seq_state) == slot;
+        }
+        if (!used) {
+            free(g_slots[slot]);
+            g_slots[slot] = NULL;
+        }
+    }
 }
 
 int ic_at28c64b_current_address(const Component *c) {

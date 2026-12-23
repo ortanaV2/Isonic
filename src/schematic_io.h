@@ -12,7 +12,9 @@
    resets *circuit first (circuit_init), so a failed load may still leave it
    as a fresh empty circuit rather than whatever it held before the call -
    callers that care should snapshot/confirm-discard before calling this,
-   not rely on failure leaving the circuit untouched.
+   not rely on failure leaving the circuit untouched. A failed
+   schematic_save, on the other hand, always leaves an existing file at path
+   exactly as it was.
 
    Saving the camera alongside the circuit means opening a schematic frames
    it exactly however the author last left it (effectively a free

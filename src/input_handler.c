@@ -1,10 +1,13 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "app.h"
 #include "render.h"
 #include "undo.h"
 #include "platform_win32.h"
 #include "schematic_io.h"
+#include "eeprom_import.h"
+#include "ics/at28c64b.h"
 
 /* Every structural edit marks the document dirty (for the New/Open/Close
    discard-confirm prompt and autosave, see app.h) at exactly the same call
@@ -328,6 +331,21 @@ static int resolve_import_layer(App *app, const Circuit *src, int layer_map[MAX_
     return found;
 }
 
+/* Snapshots c's memory into the clipboard entry if it's an EEPROM. */
+static void clipboard_store_eeprom(ClipboardComponent *cc, Component *c) {
+    cc->eeprom_data = NULL;
+    const unsigned char *mem = ic_at28c64b_memory(c);
+    if (mem == NULL) return;
+    cc->eeprom_data = malloc(AT28C64B_SIZE);
+    if (cc->eeprom_data != NULL) memcpy(cc->eeprom_data, mem, AT28C64B_SIZE);
+}
+
+/* Fills a just-pasted component's own memory from that snapshot. */
+static void clipboard_apply_eeprom(const ClipboardComponent *cc, Component *c) {
+    unsigned char *mem = ic_at28c64b_memory(c);
+    if (mem != NULL && cc->eeprom_data != NULL) memcpy(mem, cc->eeprom_data, AT28C64B_SIZE);
+}
+
 /* File > Import Schematic - loads another .isonic file's full contents
    (every component/wire/via/section/text label) straight into the
    clipboard, exactly as if the user had selected everything in that file
@@ -360,21 +378,20 @@ static void import_schematic(App *app, const char *path) {
     for (int i = 0; i < MAX_LAYERS; i++) layer_map[i] = -2;
     int layer_order_before = app->circuit.layer_order_count;
 
-    app->clipboard_component_count = 0;
-    app->clipboard_wire_count = 0;
-    app->clipboard_via_count = 0;
-    app->clipboard_section_count = 0;
-    app->clipboard_text_label_count = 0;
+    clipboard_clear(app);
 
     for (int i = 0; i < src.component_high_water && app->clipboard_component_count < CLIPBOARD_MAX_COMPONENTS; i++) {
-        const Component *c = &src.components[i];
+        Component *c = &src.components[i];
         if (!c->in_use) continue;
         ClipboardComponent *cc = &app->clipboard_components[app->clipboard_component_count++];
         cc->ic_def = c->ic_def;
         cc->dx = c->grid_x;
         cc->dy = c->grid_y;
         cc->rotation = c->rotation;
+        clipboard_store_eeprom(cc, c);
     }
+    /* the clipboard has its own copy of the EEPROM contents now */
+    for (int i = 0; i < src.component_high_water; i++) ic_at28c64b_release(&src.components[i]);
     for (int i = 0; i < src.wire_high_water && app->clipboard_wire_count < CLIPBOARD_MAX_WIRES; i++) {
         const Wire *w = &src.wires[i];
         if (!w->in_use) continue;
@@ -568,6 +585,33 @@ static int handle_layer_panel_click(App *app, int mx, int my, int double_click) 
                                                               &app->active_layer_slot, mx, my, double_click);
     if (result == LAYER_PANEL_CLICK_CHANGED) push_undo(app);
     return result != LAYER_PANEL_CLICK_MISS;
+}
+
+/* Manage Data's Import button: overwrites the open EEPROM's bytes from
+   address 0 up with a text file's (see eeprom_import.h). */
+static void import_eeprom_data(App *app) {
+    unsigned char *mem = ic_at28c64b_memory(app->data_editor.editing);
+    char path[ISONIC_PATH_MAX];
+    if (mem == NULL || !platform_open_data_file_dialog(app->window, path, sizeof(path))) return;
+
+    char error[256];
+    if (eeprom_import_file(path, mem, AT28C64B_SIZE, error, sizeof(error)) < 0) {
+        platform_show_error(app->window, error);
+        return;
+    }
+    app->data_editor.scroll_row = 0;
+    app->dirty = 1;
+}
+
+/* Same contract as handle_layer_panel_click, for the Manage Data button and
+   panel. Its edits aren't undo steps (see undo.h), but they are saved in the
+   file, so they still have to mark the document dirty. */
+static int handle_data_editor_click(App *app, int mx, int my) {
+    DataEditorClickResult result =
+        data_editor_handle_click(&app->data_editor, data_editor_eligible(&app->circuit), mx, my);
+    if (result == DATA_EDITOR_CLICK_CHANGED) app->dirty = 1;
+    if (result == DATA_EDITOR_CLICK_IMPORT) import_eeprom_data(app);
+    return result != DATA_EDITOR_CLICK_MISS;
 }
 
 /* Which wire (if any) has an end at exactly (x,y) - used to find that
@@ -1255,11 +1299,7 @@ static void copy_selection(App *app) {
 
     /* gather every matching item, absolute grid coordinates for now - offsets
        are rebased below, once the whole set's own bounding box is known */
-    app->clipboard_component_count = 0;
-    app->clipboard_wire_count = 0;
-    app->clipboard_via_count = 0;
-    app->clipboard_section_count = 0;
-    app->clipboard_text_label_count = 0;
+    clipboard_clear(app);
 
     for (int i = 0; i < app->circuit.component_high_water && app->clipboard_component_count < CLIPBOARD_MAX_COMPONENTS; i++) {
         Component *c = &app->circuit.components[i];
@@ -1269,6 +1309,7 @@ static void copy_selection(App *app) {
         cc->dx = c->grid_x;
         cc->dy = c->grid_y;
         cc->rotation = c->rotation;
+        clipboard_store_eeprom(cc, c);
     }
     for (int i = 0; i < app->circuit.wire_high_water && app->clipboard_wire_count < CLIPBOARD_MAX_WIRES; i++) {
         Wire *w = &app->circuit.wires[i];
@@ -1416,6 +1457,7 @@ static void commit_paste(App *app, int gx, int gy) {
         if (id >= 0) {
             app->circuit.components[id].rotation = cc->rotation;
             app->circuit.components[id].selected = 1;
+            clipboard_apply_eeprom(cc, &app->circuit.components[id]);
         }
     }
     for (int i = 0; i < app->clipboard_wire_count; i++) {
@@ -1496,6 +1538,9 @@ static void handle_left_click(App *app, int mx, int my, int gx, int gy, float fx
             int new_id = circuit_add_ic(&app->circuit, gx, gy, place_def);
             if (new_id >= 0) {
                 app->circuit.components[new_id].rotation = app->place_rotation;
+                if (app->pasting && clipboard_is_single_ic(app)) {
+                    clipboard_apply_eeprom(&app->clipboard_components[0], &app->circuit.components[new_id]);
+                }
                 /* circuit_add_ic deliberately does NOT rebuild nets itself
                    (rotation is only set here, after it returns, and pin world
                    positions depend on it - a rebuild inside add_ic would wire
@@ -1842,7 +1887,7 @@ void app_handle_event(App *app, const SDL_Event *event) {
                    not also open the File dropdown that same click). */
                 if (settings_panel_handle_click(&app->settings_panel, mx, my) != SETTINGS_PANEL_CLICK_MISS) break;
                 if (handle_taskbar_click(app, mx, my)) break;
-                if (data_editor_handle_click(&app->data_editor, data_editor_eligible(&app->circuit), mx, my)) break;
+                if (handle_data_editor_click(app, mx, my)) break;
                 if (handle_layer_panel_click(app, mx, my, event->button.clicks >= 2)) break;
             } else if (taskbar_covers_point(&app->taskbar, mx, my) ||
                        data_editor_covers_point(&app->data_editor, mx, my) ||

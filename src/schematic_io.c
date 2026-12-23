@@ -4,6 +4,7 @@
 #include "schematic_io.h"
 #include "kv_parser.h"
 #include "ic_registry.h"
+#include "platform_win32.h"
 #include "ics/at28c64b.h"
 
 static const char *layer_role_name(LayerRole role) {
@@ -34,10 +35,9 @@ static WireKind parse_wire_kind(const char *s) {
     return WIRE_KIND_NORMAL;
 }
 
-int schematic_save(const Circuit *circuit, const Camera *camera, const char *path) {
-    FILE *f = fopen(path, "w");
-    if (f == NULL) return 0;
-
+/* Writes every record. Returns 0 if something had to be left out - I/O errors
+   are the caller's to check (ferror). */
+static int write_schematic(FILE *f, const Circuit *circuit, const Camera *camera) {
     kv_write_line(f, "ISONIC_SCHEMATIC 1");
     char line[KV_MAX_LINE];
 
@@ -101,23 +101,22 @@ int schematic_save(const Circuit *circuit, const Camera *camera, const char *pat
 
         if (ic_at28c64b_is(c)) {
             /* ic_at28c64b_memory wants a non-const Component* since it may
-               lazily claim a pool slot on first touch (see at28c64b.c) - a
+               lazily claim a slot on first touch (see at28c64b.c) - a
                harmless bookkeeping side effect, not a change to anything
                being saved, so casting the constness away here is safe. */
             unsigned char *mem = ic_at28c64b_memory((Component *)c);
             int programmed = 0;
-            for (int b = 0; b < AT28C64B_SIZE; b++) {
+            for (int b = 0; mem != NULL && b < AT28C64B_SIZE; b++) {
                 if (mem[b] != 0xFF) { programmed = 1; break; }
             }
             if (programmed) {
                 char *hex = (char *)malloc((size_t)AT28C64B_SIZE * 2 + 1);
-                if (hex != NULL) {
-                    kv_hex_encode(mem, AT28C64B_SIZE, hex);
-                    fputs("eeprom_data ", f);
-                    fputs(hex, f);
-                    fputc('\n', f);
-                    free(hex);
-                }
+                if (hex == NULL) return 0;
+                kv_hex_encode(mem, AT28C64B_SIZE, hex);
+                fputs("eeprom_data ", f);
+                fputs(hex, f);
+                fputc('\n', f);
+                free(hex);
             }
         }
     }
@@ -154,9 +153,28 @@ int schematic_save(const Circuit *circuit, const Camera *camera, const char *pat
         snprintf(line, sizeof(line), "text_label x=%d y=%d text=%s", t->x, t->y, t->text);
         kv_write_line(f, line);
     }
-
-    fclose(f);
     return 1;
+}
+
+int schematic_save(const Circuit *circuit, const Camera *camera, const char *path) {
+    /* written next to the real file and only swapped in once it's completely
+       on disk, so a crash, power cut or full disk mid-save can never damage
+       the version that was already there */
+    size_t tmp_cap = strlen(path) + sizeof(".tmp");
+    char *tmp_path = malloc(tmp_cap);
+    if (tmp_path == NULL) return 0;
+    snprintf(tmp_path, tmp_cap, "%s.tmp", path);
+
+    int ok = 0;
+    FILE *f = fopen(tmp_path, "w");
+    if (f != NULL) {
+        ok = write_schematic(f, circuit, camera) && !ferror(f) && platform_flush_to_disk(f);
+        if (fclose(f) != 0) ok = 0;
+        ok = ok && platform_replace_file(tmp_path, path);
+        if (!ok) remove(tmp_path);
+    }
+    free(tmp_path);
+    return ok;
 }
 
 int schematic_load(Circuit *circuit, Camera *camera, const char *path) {
@@ -291,7 +309,14 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path) {
             if (id >= 0) {
                 Component *c = &circuit->components[id];
                 c->rotation = rot & 3;
-                memcpy(c->seq_state, seq, IC_SEQ_STATE_BYTES);
+                if (ic_at28c64b_is(c)) {
+                    /* bytes 0-1 are the memory slot this process just claimed
+                       for the chip in circuit_add_ic - the ones in the file
+                       belonged to whichever process saved it */
+                    memcpy(c->seq_state + 2, seq + 2, IC_SEQ_STATE_BYTES - 2);
+                } else {
+                    memcpy(c->seq_state, seq, IC_SEQ_STATE_BYTES);
+                }
                 /* restores whatever each pin last resolved to (an IC like
                    the D-Latch has no clock_edge and relies purely on
                    reading back its own output pins to "hold" - see the
@@ -303,15 +328,6 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path) {
                     for (int pi = 0; pi < c->pin_count; pi++) {
                         c->pins[pi].value = (SignalValue)pin_vals[pi];
                     }
-                }
-                if (ic_at28c64b_is(c)) {
-                    /* The AT28C64B memory pool is a process-lifetime global -
-                       a slot number saved by a previous process is
-                       meaningless here. Force "unclaimed" so
-                       ic_at28c64b_memory() below claims a fresh slot
-                       (always zero-initialized-to-0xFF) instead of trusting
-                       a stale index. */
-                    c->seq_state[0] = 0;
                 }
                 last_component_id = id;
             }

@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "app.h"
 #include "render.h"
@@ -9,6 +10,7 @@
 #include "undo.h"
 #include "schematic_io.h"
 #include "platform_win32.h"
+#include "ics/at28c64b.h"
 
 /* Shared by app_init and the New Schematic/Open File paths - clears every
    piece of transient UI/edit state that either points into the circuit
@@ -53,11 +55,7 @@ static void app_reset_transient_state(App *app) {
     app->canvas_edit_len = 0;
     app->canvas_edit_cursor = 0;
 
-    app->clipboard_component_count = 0;
-    app->clipboard_wire_count = 0;
-    app->clipboard_via_count = 0;
-    app->clipboard_section_count = 0;
-    app->clipboard_text_label_count = 0;
+    clipboard_clear(app);
     app->pasting = 0;
 
     app->wiring = 0;
@@ -83,6 +81,9 @@ static void app_reset_transient_state(App *app) {
        must never bleed into this one. */
     undo_init();
     undo_push(&app->circuit);
+    /* with that history gone, so is the last reference to the previous
+       document's EEPROM contents */
+    ic_at28c64b_release_unused(app->circuit.components, app->circuit.component_high_water);
 }
 
 /* Builds "Isonic Developer x64 - <filename or Untitled><*if dirty>" and
@@ -249,6 +250,18 @@ int clipboard_is_empty(const App *app) {
     return app->clipboard_component_count == 0 && app->clipboard_wire_count == 0 &&
            app->clipboard_via_count == 0 && app->clipboard_section_count == 0 &&
            app->clipboard_text_label_count == 0;
+}
+
+void clipboard_clear(App *app) {
+    for (int i = 0; i < app->clipboard_component_count; i++) {
+        free(app->clipboard_components[i].eeprom_data);
+        app->clipboard_components[i].eeprom_data = NULL;
+    }
+    app->clipboard_component_count = 0;
+    app->clipboard_wire_count = 0;
+    app->clipboard_via_count = 0;
+    app->clipboard_section_count = 0;
+    app->clipboard_text_label_count = 0;
 }
 
 const IC_Def *app_pending_place_ic(const App *app) {

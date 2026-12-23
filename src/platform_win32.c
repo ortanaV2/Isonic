@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <io.h>
 #include <windows.h>
 #include <commdlg.h>
 #include <SDL2/SDL_syswm.h>
@@ -24,20 +25,31 @@ static void wide_to_narrow(const wchar_t *wide, char *narrow, int narrow_cap) {
     WideCharToMultiByte(CP_ACP, 0, wide, -1, narrow, narrow_cap, NULL, NULL);
 }
 
-int platform_open_file_dialog(SDL_Window *window, char *out_path, size_t out_cap) {
+static int open_file_dialog(SDL_Window *window, const wchar_t *filter, const wchar_t *def_ext,
+                            char *out_path, size_t out_cap) {
     wchar_t wpath[MAX_PATH] = L"";
     OPENFILENAMEW ofn;
     ZeroMemory(&ofn, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = get_hwnd(window);
-    ofn.lpstrFilter = L"Isonic Schematic (*.isonic)\0*.isonic\0All Files\0*.*\0";
+    ofn.lpstrFilter = filter;
     ofn.lpstrFile = wpath;
     ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrDefExt = L"isonic";
+    ofn.lpstrDefExt = def_ext;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&ofn)) return 0;
     wide_to_narrow(wpath, out_path, (int)out_cap);
     return 1;
+}
+
+int platform_open_file_dialog(SDL_Window *window, char *out_path, size_t out_cap) {
+    return open_file_dialog(window, L"Isonic Schematic (*.isonic)\0*.isonic\0All Files\0*.*\0", L"isonic",
+                            out_path, out_cap);
+}
+
+int platform_open_data_file_dialog(SDL_Window *window, char *out_path, size_t out_cap) {
+    return open_file_dialog(window, L"EEPROM Data (*.txt)\0*.txt\0All Files\0*.*\0", L"txt",
+                            out_path, out_cap);
 }
 
 int platform_save_file_dialog(SDL_Window *window, char *out_path, size_t out_cap) {
@@ -87,6 +99,14 @@ void platform_spawn_new_instance(void) {
     }
 }
 
+int platform_flush_to_disk(FILE *f) {
+    return fflush(f) == 0 && _commit(_fileno(f)) == 0;
+}
+
+int platform_replace_file(const char *from, const char *to) {
+    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+
 int platform_settings_path(char *out, size_t cap) {
     const char *appdata = getenv("APPDATA");
     if (appdata == NULL) return 0;
@@ -106,6 +126,11 @@ int platform_open_file_dialog(SDL_Window *window, char *out_path, size_t out_cap
     return 0;
 }
 
+int platform_open_data_file_dialog(SDL_Window *window, char *out_path, size_t out_cap) {
+    (void)window; (void)out_path; (void)out_cap;
+    return 0;
+}
+
 int platform_save_file_dialog(SDL_Window *window, char *out_path, size_t out_cap) {
     (void)window; (void)out_path; (void)out_cap;
     return 0;
@@ -121,6 +146,14 @@ void platform_show_error(SDL_Window *window, const char *message) {
 }
 
 void platform_spawn_new_instance(void) {
+}
+
+int platform_flush_to_disk(FILE *f) {
+    return fflush(f) == 0;
+}
+
+int platform_replace_file(const char *from, const char *to) {
+    return rename(from, to) == 0;
 }
 
 int platform_settings_path(char *out, size_t cap) {

@@ -44,7 +44,7 @@ tool.
   to cross.
 - **EEPROM programming** — an AT28C64B's memory can be viewed and edited
   directly, byte by byte, through a "Manage Data" panel, without wiring up
-  its address/data/control pins.
+  its address/data/control pins, or filled from a text file.
 - **Custom ICs** — new chips are added by defining their pinout and behavior
   once (see `src/ics/`); they then show up in the parts menu like any
   built-in part.
@@ -128,7 +128,16 @@ start placing it:
   Components, for framing and annotating a schematic rather than building
   it; see "Annotations" below
 - **Manage Data** — appears when a single AT28C64B is selected; opens a panel
-  to view/edit its memory contents directly
+  to view/edit its memory contents directly. **Import** loads a `.txt`
+  file with one byte per line as 8 binary digits (MSB first), starting
+  at address 0; blank lines are skipped, and addresses past the end of the
+  file keep their contents:
+
+  ```
+  11011001
+  00000000
+  00000100
+  ```
 
 ### Annotations
 

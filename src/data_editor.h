@@ -31,6 +31,7 @@ typedef struct {
     SDL_Rect button_rect;
     SDL_Rect panel_rect;
     SDL_Rect close_rect;
+    SDL_Rect import_rect;
     SDL_Rect body_rect;
     SDL_Rect scrollbar_rect; /* the whole track, right edge of the panel */
     SDL_Rect thumb_rect;     /* the draggable handle within the track */
@@ -46,6 +47,13 @@ typedef struct {
 } DataEditor;
 
 void data_editor_init(DataEditor *de);
+
+typedef enum {
+    DATA_EDITOR_CLICK_MISS,     /* not ours - let the click fall through to the canvas */
+    DATA_EDITOR_CLICK_CONSUMED, /* handled, memory unchanged */
+    DATA_EDITOR_CLICK_CHANGED,  /* a data bit was toggled - the document now has unsaved changes */
+    DATA_EDITOR_CLICK_IMPORT    /* Import button - caller picks a file and loads it into de->editing */
+} DataEditorClickResult;
 
 /* The circuit's sole current selection, if (and only if) it's an
    AT28C64B-15PU - NULL otherwise (nothing selected, more than one thing
@@ -77,11 +85,9 @@ int data_editor_covers_point(const DataEditor *de, int x, int y);
 
 /* Handles a left click at (x,y): toggles the button open/closed (binding
    the panel to eligible when it opens), or - while open, regardless of
-   eligible - the panel's own X close button, its scrollbar (jumps to that
-   position and starts a drag), or one of its data bits. Returns 1 if the
-   click was consumed, so the caller doesn't also treat it as a canvas
-   click. */
-int data_editor_handle_click(DataEditor *de, Component *eligible, int x, int y);
+   eligible - the panel's own Import and X close buttons, its scrollbar
+   (jumps to that position and starts a drag), or one of its data bits. */
+DataEditorClickResult data_editor_handle_click(DataEditor *de, Component *eligible, int x, int y);
 
 /* Continues a scrollbar drag started by data_editor_handle_click - call on
    every mouse-motion event regardless of button state, it no-ops unless

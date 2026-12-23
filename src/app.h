@@ -116,6 +116,10 @@ typedef struct {
     const IC_Def *ic_def;
     int dx, dy;
     int rotation;
+    /* the chip's memory as it was when copied (AT28C64B_SIZE bytes, heap
+       allocated, freed by clipboard_clear) - NULL for anything that isn't an
+       EEPROM. Every pasted copy gets its own duplicate of this. */
+    unsigned char *eeprom_data;
 } ClipboardComponent;
 
 typedef struct {
@@ -404,6 +408,9 @@ const IC_Def *app_pending_place_ic(const App *app);
 int clipboard_is_single_ic(const App *app);
 /* True if nothing's been copied at all (Ctrl+V has nothing to re-arm). */
 int clipboard_is_empty(const App *app);
+
+/* Empties the clipboard, freeing any EEPROM contents it holds. */
+void clipboard_clear(App *app);
 
 /* WIRE_HIT_TOLERANCE_PX converted to grid units at the current zoom - the
    tolerance every wire/pin proximity hit-test in input_handler.c and app.c uses. */
