@@ -56,9 +56,13 @@ tool.
 ## Building
 
 Isonic targets Windows and requires a C11 compiler, SDL2, and SDL2_ttf
-(`sdl2-config` must be on PATH) — MSYS2/mingw64 is the intended environment.
+(`sdl2-config` must be on PATH) — MSYS2 UCRT64 is the intended environment.
+In the UCRT64 shell (if `pacman -Syu` closes the window, reopen it and run it
+again before continuing):
 
 ```
+pacman -Syu
+pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,make,sdl2-compat,sdl2-ttf}
 mingw32-make
 ```
 

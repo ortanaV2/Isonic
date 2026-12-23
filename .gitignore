@@ -5,6 +5,7 @@
 *.obj
 *.a
 *.lib
+dist/
 
 # Editor/IDE
 .vscode/
