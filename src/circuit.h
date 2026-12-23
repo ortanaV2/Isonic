@@ -54,11 +54,14 @@ typedef struct {
    together regardless of position (see circuit_rebuild_nets), and forces
    that net LOW/HIGH respectively (see sim.c's gather_drivers) - "tapping
    in" anywhere on the layer is enough, no routed path between two taps is
-   needed, same as a real ground/power pour. Exactly one layer holds each
-   of these two roles at a time, and neither can be deleted (see
-   circuit_remove_layer) - LAYER_ROLE_NORMAL layers behave like an ordinary
-   routed copper layer (TOP-Signal/BOTTOM-Signal by default, or any
-   user-added one). */
+   needed, same as a real ground/power pour. LAYER_ROLE_NORMAL layers
+   behave like an ordinary routed copper layer (TOP-Signal/BOTTOM-Signal by
+   default, or any user-added one).
+
+   A layer's role is never stored, it always follows from its current name
+   (see circuit_layer_role): every layer called "GND" is ground and every
+   layer called "+5V" is power, however many there are of each - several with
+   the same role form one net together. */
 typedef enum { LAYER_ROLE_NORMAL, LAYER_ROLE_GND, LAYER_ROLE_POWER } LayerRole;
 
 /* 9 to fit cleanly in the 1-9 number-key range used to pick the active
@@ -74,7 +77,6 @@ typedef struct {
        reasoning as SignalValue/PinDirection living in types.h rather than
        anywhere SDL-aware. render.c turns this into an SDL_Color itself. */
     unsigned char color_r, color_g, color_b;
-    LayerRole role;
 } Layer;
 
 /* A via bridges exactly two specific layers at one grid point - real vias
@@ -233,14 +235,22 @@ int circuit_find_via_at(const Circuit *circuit, int x, int y);
    (0-based; "layer #N" in the UI is position N-1), not a raw layers[]
    slot index. */
 int circuit_add_layer(Circuit *circuit, const char *name, unsigned char r, unsigned char g, unsigned char b);
-/* Returns 0 (and leaves the layer alone) if it's GND/+5V or still has any
-   wire on it, 1 if it was removed. */
+/* Renaming to or from "GND"/"+5V" changes the layer's role, so this rebuilds
+   the nets. */
+void circuit_rename_layer(Circuit *circuit, int layer_order_pos, const char *name);
+/* The role a layer of this name has. Upper/lower case and surrounding spaces
+   don't matter. */
+LayerRole layer_role_from_name(const char *name);
+LayerRole circuit_layer_role(const Circuit *circuit, int layer_slot);
+/* False for the only layer left, and for one that still has a wire or via on
+   it. */
+int circuit_can_remove_layer(const Circuit *circuit, int layer_order_pos);
+/* Returns 0 (and leaves the layer alone) if circuit_can_remove_layer says no,
+   1 if it was removed. */
 int circuit_remove_layer(Circuit *circuit, int layer_order_pos);
 /* direction: -1 moves it earlier (up), +1 later (down); no-op at either end. */
 void circuit_move_layer(Circuit *circuit, int layer_order_pos, int direction);
-/* True if any in-use wire currently references this layers[] slot - what
-   circuit_remove_layer itself checks, also useful for the panel to grey
-   out a delete control before the user even tries. */
+/* True if any in-use wire currently references this layers[] slot. */
 int circuit_layer_in_use(const Circuit *circuit, int layer_slot);
 
 void circuit_rebuild_nets(Circuit *circuit);

@@ -40,8 +40,8 @@ tool.
   conflicts, overwritten drivers, floating pins, and fan-out overloads are
   flagged automatically by an on-canvas diagnostics overlay.
 - **Multi-layer routing** — organize wiring across any number of named,
-  colored layers (with GND/POWER roles), connected with vias where they need
-  to cross.
+  colored layers, connected with vias where they need to cross. Every layer
+  named `GND` or `+5V` is a ground or power plane.
 - **Self-tidying wires** — straight wires on the same layer that touch or
   overlap merge into one. A connection point only stays where three or more
   connections, a via, or an IC pin need it.
@@ -101,8 +101,8 @@ independent of any schematic file.
   preview locked on/off
 - **Delete / Backspace** — delete the current selection, or whatever is under
   the cursor if nothing is selected
-- **Escape** — cancel the current action, close an open popup, or drop the
-  selection
+- **Escape** — finish typing a label (keeping its text), cancel the current
+  action, close an open popup, or drop the selection
 - **Ctrl+S** — save (falls through to Save As if the schematic has no path yet)
 - **Ctrl+Z / Ctrl+Y** — undo / redo (**Ctrl+Shift+Z** also redoes)
 
@@ -159,8 +159,8 @@ label to rename it — the small lock icon next to the label freezes all three
 against accidental changes (a locked section can still be selected and
 inspected, just not moved/resized/renamed, and stays out of Delete's way
 too). Typing the label happens immediately after you draw the rectangle;
-Enter or clicking elsewhere confirms it, Escape (or confirming empty)
-discards the whole section.
+Enter, Escape or clicking elsewhere confirms it, confirming empty discards
+the whole section.
 
 **Text Label** places a single line of freestanding text with a click, and
 starts you typing it immediately the same way. Double-click any placed label
@@ -173,4 +173,9 @@ Docked below the taskbar (or centered on the left edge, if set in Settings):
 lists every layer with its color, name, and position in the stack. Click a
 row to make it the active layer for new wires, double-click a name to rename
 it, use the reorder arrows or delete button, or add a new layer from the row
-at the bottom.
+at the bottom. A layer can be deleted once no wire or via is on it.
+
+The name decides what a layer is: every layer called `GND` drives its wires
+low and every layer called `+5V` drives them high (upper/lower case doesn't
+matter). Several layers of the same name form one net. Rename such a layer to
+anything else and it becomes an ordinary signal layer.

@@ -278,7 +278,7 @@ void layer_panel_render(SDL_Renderer *renderer, TTF_Font *font, LayerPanel *lp, 
 
         int up_enabled = pos > 0;
         int down_enabled = pos < n - 1;
-        int can_delete = (l->role == LAYER_ROLE_NORMAL) && !circuit_layer_in_use(circuit, slot);
+        int can_delete = circuit_can_remove_layer(circuit, pos);
 
         SDL_Color up_bg = !up_enabled ? BUTTON_BG_DISABLED : (point_in(&up, hover_x, hover_y) ? BUTTON_BG_HOVER : BUTTON_BG);
         SDL_Color down_bg = !down_enabled ? BUTTON_BG_DISABLED : (point_in(&down, hover_x, hover_y) ? BUTTON_BG_HOVER : BUTTON_BG);
@@ -378,9 +378,8 @@ static LayerPanelClickResult commit_if_editing_elsewhere(LayerPanel *lp, Circuit
     if (lp->edit_len > 0) {
         if (lp->editing_pos == LAYER_PANEL_EDITING_NEW) {
             circuit_add_layer(circuit, lp->edit_buffer, k_layer_presets[0].r, k_layer_presets[0].g, k_layer_presets[0].b);
-        } else if (lp->editing_pos < circuit->layer_order_count) {
-            int slot = circuit->layer_order[lp->editing_pos];
-            snprintf(circuit->layers[slot].name, sizeof(circuit->layers[slot].name), "%s", lp->edit_buffer);
+        } else {
+            circuit_rename_layer(circuit, lp->editing_pos, lp->edit_buffer);
         }
         result = LAYER_PANEL_CLICK_CHANGED;
     }
@@ -506,9 +505,8 @@ LayerPanelClickResult layer_panel_handle_key(LayerPanel *lp, Circuit *circuit, S
         if (lp->edit_len > 0) {
             if (lp->editing_pos == LAYER_PANEL_EDITING_NEW) {
                 circuit_add_layer(circuit, lp->edit_buffer, k_layer_presets[0].r, k_layer_presets[0].g, k_layer_presets[0].b);
-            } else if (lp->editing_pos < circuit->layer_order_count) {
-                int slot = circuit->layer_order[lp->editing_pos];
-                snprintf(circuit->layers[slot].name, sizeof(circuit->layers[slot].name), "%s", lp->edit_buffer);
+            } else {
+                circuit_rename_layer(circuit, lp->editing_pos, lp->edit_buffer);
             }
             result = LAYER_PANEL_CLICK_CHANGED;
         }

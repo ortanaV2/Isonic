@@ -57,8 +57,8 @@ static int via_forces_value(const Circuit *circuit, int x, int y, SignalValue *o
     for (int i = 0; i < circuit->via_high_water; i++) {
         const Via *v = &circuit->vias[i];
         if (!v->in_use || v->x != x || v->y != y) continue;
-        LayerRole role_a = circuit->layers[v->layer_slot_a].role;
-        LayerRole role_b = circuit->layers[v->layer_slot_b].role;
+        LayerRole role_a = circuit_layer_role(circuit, v->layer_slot_a);
+        LayerRole role_b = circuit_layer_role(circuit, v->layer_slot_b);
         if (role_a == LAYER_ROLE_GND || role_b == LAYER_ROLE_GND) {
             *out_val = SIG_LOW;
             return 1;
@@ -98,7 +98,7 @@ static void gather_drivers(Circuit *circuit) {
            Every such wire is already unioned into one shared net by
            circuit_rebuild_nets, so registering from each is redundant but
            harmless - same as several agreeing Input wires today. */
-        LayerRole role = circuit->layers[w->layer_slot].role;
+        LayerRole role = circuit_layer_role(circuit, w->layer_slot);
         if (role == LAYER_ROLE_GND) {
             register_driver(wire_root_cache[wi], SIG_LOW);
         } else if (role == LAYER_ROLE_POWER) {

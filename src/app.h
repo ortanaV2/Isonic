@@ -64,8 +64,8 @@ typedef enum {
    kinds are for something just drawn/placed and not committed to the
    circuit at all yet (see pending_section_x0.. / pending_text_label_x/y
    below) - committing there calls circuit_add_section/circuit_add_text_label
-   for the first time; an empty commit (or Escape) simply discards the
-   pending geometry instead. The plain kinds are retyping an EXISTING one's
+   for the first time; an empty commit simply discards the pending
+   geometry instead. The plain kinds are retyping an EXISTING one's
    label/text (canvas_edit_id is which). */
 typedef enum {
     CANVAS_EDIT_NONE,

@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,11 +21,11 @@ void circuit_init(Circuit *circuit) {
         circuit->pin_net[i] = i;
     }
 
-    static const struct { const char *name; unsigned char r, g, b; LayerRole role; } defaults[4] = {
-        { "TOP-Signal",    235, 220, 40,  LAYER_ROLE_NORMAL },
-        { "GND",           60,  110, 235, LAYER_ROLE_GND },
-        { "+5V",           235, 150, 40,  LAYER_ROLE_POWER },
-        { "BOTTOM-Signal", 170, 90,  235, LAYER_ROLE_NORMAL },
+    static const struct { const char *name; unsigned char r, g, b; } defaults[4] = {
+        { "TOP-Signal",    235, 220, 40 },
+        { "GND",           60,  110, 235 },
+        { "+5V",           235, 150, 40 },
+        { "BOTTOM-Signal", 170, 90,  235 },
     };
     for (int i = 0; i < 4; i++) {
         circuit->layers[i].in_use = 1;
@@ -32,10 +33,31 @@ void circuit_init(Circuit *circuit) {
         circuit->layers[i].color_r = defaults[i].r;
         circuit->layers[i].color_g = defaults[i].g;
         circuit->layers[i].color_b = defaults[i].b;
-        circuit->layers[i].role = defaults[i].role;
         circuit->layer_order[i] = i;
     }
     circuit->layer_order_count = 4;
+}
+
+/* Compares ignoring upper/lower case and spaces around name. */
+static int layer_name_is(const char *name, const char *wanted) {
+    while (*name == ' ') name++;
+    while (*wanted != '\0') {
+        if (toupper((unsigned char)*name) != toupper((unsigned char)*wanted)) return 0;
+        name++;
+        wanted++;
+    }
+    while (*name == ' ') name++;
+    return *name == '\0';
+}
+
+LayerRole layer_role_from_name(const char *name) {
+    if (layer_name_is(name, "GND")) return LAYER_ROLE_GND;
+    if (layer_name_is(name, "+5V")) return LAYER_ROLE_POWER;
+    return LAYER_ROLE_NORMAL;
+}
+
+LayerRole circuit_layer_role(const Circuit *circuit, int layer_slot) {
+    return layer_role_from_name(circuit->layers[layer_slot].name);
 }
 
 static int find_free_component_slot(Circuit *circuit) {
@@ -104,7 +126,7 @@ static int layer_is_outer(const Circuit *circuit, int layer_slot) {
    stack-position realism that only makes sense for actual routed traces. */
 static int layer_reaches_pins(const Circuit *circuit, int layer_slot) {
     if (layer_is_outer(circuit, layer_slot)) return 1;
-    LayerRole role = circuit->layers[layer_slot].role;
+    LayerRole role = circuit_layer_role(circuit, layer_slot);
     return role == LAYER_ROLE_GND || role == LAYER_ROLE_POWER;
 }
 
@@ -478,16 +500,22 @@ int circuit_add_layer(Circuit *circuit, const char *name, unsigned char r, unsig
     l->color_r = r;
     l->color_g = g;
     l->color_b = b;
-    l->role = LAYER_ROLE_NORMAL;
     circuit->layer_order[circuit->layer_order_count] = slot;
     circuit->layer_order_count++;
     return circuit->layer_order_count - 1;
 }
 
-int circuit_remove_layer(Circuit *circuit, int layer_order_pos) {
+void circuit_rename_layer(Circuit *circuit, int layer_order_pos, const char *name) {
+    if (layer_order_pos < 0 || layer_order_pos >= circuit->layer_order_count) return;
+    Layer *l = &circuit->layers[circuit->layer_order[layer_order_pos]];
+    snprintf(l->name, sizeof(l->name), "%s", name);
+    circuit_rebuild_nets(circuit); /* the layer's role may have changed */
+}
+
+int circuit_can_remove_layer(const Circuit *circuit, int layer_order_pos) {
     if (layer_order_pos < 0 || layer_order_pos >= circuit->layer_order_count) return 0;
+    if (circuit->layer_order_count <= 1) return 0;
     int slot = circuit->layer_order[layer_order_pos];
-    if (circuit->layers[slot].role != LAYER_ROLE_NORMAL) return 0;
     if (circuit_layer_in_use(circuit, slot)) return 0;
     /* also blocked if any via still references it - would otherwise leave a
        dangling bridge to a layer that no longer exists */
@@ -497,7 +525,12 @@ int circuit_remove_layer(Circuit *circuit, int layer_order_pos) {
             return 0;
         }
     }
-    circuit->layers[slot].in_use = 0;
+    return 1;
+}
+
+int circuit_remove_layer(Circuit *circuit, int layer_order_pos) {
+    if (!circuit_can_remove_layer(circuit, layer_order_pos)) return 0;
+    circuit->layers[circuit->layer_order[layer_order_pos]].in_use = 0;
     for (int i = layer_order_pos; i < circuit->layer_order_count - 1; i++) {
         circuit->layer_order[i] = circuit->layer_order[i + 1];
     }
@@ -566,14 +599,14 @@ void circuit_rebuild_nets(Circuit *circuit) {
     }
 
     /* GND/+5V behave as one continuous plane each, not routed traces - union
-       every wire on such a layer together regardless of position (see
-       LayerRole's doc comment in circuit.h). */
+       every wire on such a layer together regardless of position, across all
+       layers with that role (see LayerRole's doc comment in circuit.h). */
     for (int role_i = 0; role_i < 2; role_i++) {
         LayerRole role = (role_i == 0) ? LAYER_ROLE_GND : LAYER_ROLE_POWER;
         int rep = -1;
         for (int i = 0; i < circuit->wire_high_water; i++) {
             Wire *w = &circuit->wires[i];
-            if (!w->in_use || circuit->layers[w->layer_slot].role != role) continue;
+            if (!w->in_use || circuit_layer_role(circuit, w->layer_slot) != role) continue;
             if (rep < 0) rep = WIRE_POINT_ID(i, 0);
             else uf_union(circuit, WIRE_POINT_ID(i, 0), rep);
         }

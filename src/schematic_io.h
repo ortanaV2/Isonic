@@ -1,6 +1,7 @@
 #ifndef ISONIC_SCHEMATIC_IO_H
 #define ISONIC_SCHEMATIC_IO_H
 
+#include <stddef.h>
 #include "circuit.h"
 #include "camera.h"
 
@@ -22,8 +23,14 @@
    - see app_load_from_file. *camera is left untouched by schematic_load if
    the file predates this (no camera record at all) - the caller is
    expected to have already set it to whatever it wants as that fallback
-   (app_load_from_file uses camera_init) before calling this. */
+   (app_load_from_file uses camera_init) before calling this.
+
+   Files from before a layer's role followed from its name can hold a
+   ground/power layer called something else. Loading renames it to "GND"/"+5V",
+   so the circuit keeps working as it was saved, and writes a message for the
+   user about it to notice (left empty if there is nothing to tell). notice
+   may be NULL. */
 int schematic_save(const Circuit *circuit, const Camera *camera, const char *path);
-int schematic_load(Circuit *circuit, Camera *camera, const char *path);
+int schematic_load(Circuit *circuit, Camera *camera, const char *path, char *notice, size_t notice_size);
 
 #endif

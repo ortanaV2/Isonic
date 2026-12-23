@@ -35,6 +35,7 @@ int platform_save_file_dialog(SDL_Window *window, char *out_path, size_t out_cap
 PlatformDiscardChoice platform_confirm_discard_changes(SDL_Window *window);
 /* A plain OK error box, for a save/load that failed partway through. */
 void platform_show_error(SDL_Window *window, const char *message);
+void platform_show_info(SDL_Window *window, const char *message);
 
 /* Launches a second, fully independent instance of this same exe (own
    process, own blank document) - fire and forget, doesn't wait and doesn't

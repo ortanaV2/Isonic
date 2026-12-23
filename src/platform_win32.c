@@ -83,6 +83,12 @@ void platform_show_error(SDL_Window *window, const char *message) {
     MessageBoxW(get_hwnd(window), wmsg, L"Isonic", MB_OK | MB_ICONERROR);
 }
 
+void platform_show_info(SDL_Window *window, const char *message) {
+    wchar_t wmsg[1024];
+    narrow_to_wide(message, wmsg, 1024);
+    MessageBoxW(get_hwnd(window), wmsg, L"Isonic", MB_OK | MB_ICONINFORMATION);
+}
+
 void platform_spawn_new_instance(void) {
     wchar_t exe_path[MAX_PATH];
     if (GetModuleFileNameW(NULL, exe_path, MAX_PATH) == 0) return;
@@ -142,6 +148,10 @@ PlatformDiscardChoice platform_confirm_discard_changes(SDL_Window *window) {
 }
 
 void platform_show_error(SDL_Window *window, const char *message) {
+    (void)window; (void)message;
+}
+
+void platform_show_info(SDL_Window *window, const char *message) {
     (void)window; (void)message;
 }
 

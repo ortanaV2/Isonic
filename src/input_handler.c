@@ -139,9 +139,9 @@ static int canvas_edit_max_len(CanvasEditKind kind) {
     return TEXT_LABEL_MAX_LEN;
 }
 
-/* Discards (never commits) any canvas text edit in progress - used both by
-   Escape and by cancel_transient_actions below, which must never leave a
-   stale SDL_StartTextInput() active behind a tool switch. */
+/* Discards (never commits) any canvas text edit in progress - used by
+   cancel_transient_actions below, which must never leave a stale
+   SDL_StartTextInput() active behind a tool switch. */
 static void cancel_canvas_edit(App *app) {
     if (app->canvas_edit_kind == CANVAS_EDIT_NONE) return;
     app->canvas_edit_kind = CANVAS_EDIT_NONE;
@@ -149,8 +149,8 @@ static void cancel_canvas_edit(App *app) {
     SDL_StopTextInput();
 }
 
-/* Enter, or a click away from the field being typed - commits a non-empty
-   buffer (adding the pending Section/Text Label to the circuit for the
+/* Enter, Escape, or a click away from the field being typed - commits a
+   non-empty buffer (adding the pending Section/Text Label to the circuit for the
    first time, or overwriting an existing one's label/text), same as
    layer_panel.c's own rename field. An EMPTY commit on an EXISTING
    section/label leaves it unchanged rather than blanking it (same as
@@ -298,14 +298,12 @@ static void grow_bounds(int px, int py, int *min_x, int *min_y, int *have_bounds
    slot in the current app->circuit, since the two files' layer stacks are
    otherwise unrelated - unlike a same-session copy/paste (see ClipboardWire's
    own comment in app.h), a bare slot INDEX from another file means nothing
-   here. GND/+5V-role layers are mapped by ROLE, never by name: exactly one
-   of each always exists in any valid Circuit (see circuit_init/
-   circuit_remove_layer), so "the ground plane" in the source file is just
-   "the ground plane" here too, whatever slot either happens to occupy.
-   An ordinary layer is matched by exact name first (so importing your own
-   past work, or a file that follows the same TOP-Signal/BOTTOM-Signal
-   convention, lands on the SAME layer instead of a redundant duplicate);
-   only if nothing matches AND a free slot remains is a new one created via
+   here. A GND/+5V-role layer goes to the first layer with that role here -
+   which one makes no difference, they all form one net anyway. An ordinary
+   layer is matched by exact name (so importing your own past work, or a file
+   that follows the same TOP-Signal/BOTTOM-Signal convention, lands on the
+   SAME layer instead of a redundant duplicate). For either kind, only if
+   nothing matches AND a free slot remains is a new one created via
    circuit_add_layer, copying the source's name/color. layer_map caches each
    source slot's resolution (-2 = not yet resolved, see its callers) so a
    file with many wires on the same layer only resolves it once. Returns -1
@@ -318,26 +316,19 @@ static int resolve_import_layer(App *app, const Circuit *src, int layer_map[MAX_
     if (src_slot < 0 || src_slot >= MAX_LAYERS || !src->layers[src_slot].in_use) return -1;
     if (layer_map[src_slot] != -2) return layer_map[src_slot];
 
-    LayerRole role = src->layers[src_slot].role;
+    const Layer *src_layer = &src->layers[src_slot];
+    LayerRole role = circuit_layer_role(src, src_slot);
     int found = -1;
-    if (role == LAYER_ROLE_GND || role == LAYER_ROLE_POWER) {
-        for (int j = 0; j < MAX_LAYERS; j++) {
-            if (app->circuit.layers[j].in_use && app->circuit.layers[j].role == role) { found = j; break; }
-        }
-    } else {
-        for (int j = 0; j < MAX_LAYERS; j++) {
-            if (app->circuit.layers[j].in_use && app->circuit.layers[j].role == LAYER_ROLE_NORMAL &&
-                strcmp(app->circuit.layers[j].name, src->layers[src_slot].name) == 0) {
-                found = j;
-                break;
-            }
-        }
-        if (found < 0) {
-            int pos = circuit_add_layer(&app->circuit, src->layers[src_slot].name,
-                                         src->layers[src_slot].color_r, src->layers[src_slot].color_g,
-                                         src->layers[src_slot].color_b);
-            if (pos >= 0) found = app->circuit.layer_order[pos];
-        }
+    for (int j = 0; j < MAX_LAYERS && found < 0; j++) {
+        if (!app->circuit.layers[j].in_use) continue;
+        int matches = (role != LAYER_ROLE_NORMAL) ? circuit_layer_role(&app->circuit, j) == role
+                                                  : strcmp(app->circuit.layers[j].name, src_layer->name) == 0;
+        if (matches) found = j;
+    }
+    if (found < 0) {
+        int pos = circuit_add_layer(&app->circuit, src_layer->name, src_layer->color_r, src_layer->color_g,
+                                     src_layer->color_b);
+        if (pos >= 0) found = app->circuit.layer_order[pos];
     }
     layer_map[src_slot] = found;
     return found;
@@ -381,7 +372,7 @@ static void import_schematic(App *app, const char *path) {
     static Circuit src;
     Camera discard_camera;
     camera_init(&discard_camera);
-    if (!schematic_load(&src, &discard_camera, path)) {
+    if (!schematic_load(&src, &discard_camera, path, NULL, 0)) {
         platform_show_error(app->window, "Could not import that file - it may not be a valid Isonic schematic.");
         return;
     }
@@ -2179,9 +2170,8 @@ void app_handle_event(App *app, const SDL_Event *event) {
             /* Same idea for a Section/Text-Label edit in progress - owns
                every key while active (Backspace must erase a character, not
                delete_selection() the section itself out from under the
-               field being typed). Escape here CANCELS outright (never
-               commits), unlike a click elsewhere or Enter - same split
-               layer_panel_handle_key's own Escape/Enter make. */
+               field being typed). Escape keeps what was typed, same as
+               Enter - unlike in the Layers panel, where it cancels. */
             if (app->canvas_edit_kind != CANVAS_EDIT_NONE) {
                 if (sc == SDL_SCANCODE_BACKSPACE) {
                     if (event->key.keysym.mod & KMOD_CTRL) {
@@ -2206,9 +2196,8 @@ void app_handle_event(App *app, const SDL_Event *event) {
                     if (app->canvas_edit_cursor > 0) app->canvas_edit_cursor--;
                 } else if (sc == SDL_SCANCODE_RIGHT) {
                     if (app->canvas_edit_cursor < app->canvas_edit_len) app->canvas_edit_cursor++;
-                } else if (sc == SDL_SCANCODE_ESCAPE) {
-                    cancel_canvas_edit(app);
-                } else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER) {
+                } else if (sc == SDL_SCANCODE_RETURN || sc == SDL_SCANCODE_KP_ENTER ||
+                           sc == SDL_SCANCODE_ESCAPE) {
                     commit_canvas_edit(app);
                 }
                 break;

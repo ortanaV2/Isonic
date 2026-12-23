@@ -44,7 +44,9 @@ static int write_schematic(FILE *f, const Circuit *circuit, const Camera *camera
     snprintf(line, sizeof(line), "camera zoom=%.6f pan=%.6f,%.6f", camera->zoom, camera->pan_x, camera->pan_y);
     kv_write_line(f, line);
 
-    /* name=... is always the LAST field on a layer line and takes the rest
+    /* role=... only repeats what the name already says - it's written for
+       older versions, which read the role from here.
+       name=... is always the LAST field on a layer line and takes the rest
        of the line verbatim (see schematic_load) - it's the only free-text
        field in the whole format (layer names may contain spaces; every
        other record is numeric/enum-only), so it can't be a plain
@@ -53,7 +55,7 @@ static int write_schematic(FILE *f, const Circuit *circuit, const Camera *camera
         const Layer *l = &circuit->layers[i];
         if (!l->in_use) continue;
         snprintf(line, sizeof(line), "layer slot=%d color=%d,%d,%d role=%s name=%s",
-                 i, l->color_r, l->color_g, l->color_b, layer_role_name(l->role), l->name);
+                 i, l->color_r, l->color_g, l->color_b, layer_role_name(layer_role_from_name(l->name)), l->name);
         kv_write_line(f, line);
     }
 
@@ -177,7 +179,8 @@ int schematic_save(const Circuit *circuit, const Camera *camera, const char *pat
     return ok;
 }
 
-int schematic_load(Circuit *circuit, Camera *camera, const char *path) {
+int schematic_load(Circuit *circuit, Camera *camera, const char *path, char *notice, size_t notice_size) {
+    if (notice != NULL && notice_size > 0) notice[0] = '\0';
     FILE *f = fopen(path, "r");
     if (f == NULL) return 0;
 
@@ -188,6 +191,8 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path) {
     }
 
     circuit_init(circuit); /* clean slate - every record below overwrites its slot/field directly */
+
+    int have_layers = 0;
 
     int last_component_id = -1; /* which component an immediately-following eeprom_data line belongs to */
 
@@ -220,10 +225,18 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path) {
             }
 
         } else if (strcmp(keyword, "layer") == 0) {
+            /* the file lists every layer it has, so a default one missing
+               from it was deleted and must not linger in its slot */
+            if (!have_layers) {
+                for (int i = 0; i < MAX_LAYERS; i++) circuit->layers[i].in_use = 0;
+                have_layers = 1;
+            }
+
             Layer parsed;
             memset(&parsed, 0, sizeof(parsed));
             parsed.in_use = 1;
             int slot = -1;
+            LayerRole saved_role = LAYER_ROLE_NORMAL;
 
             /* name=... is the last field and may contain spaces - sliced
                directly out of the untouched line rather than tokenized,
@@ -248,8 +261,19 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path) {
                         parsed.color_b = (unsigned char)rgb[2];
                     }
                 } else if (strcmp(key, "role") == 0) {
-                    parsed.role = parse_layer_role(val);
+                    saved_role = parse_layer_role(val);
                 }
+            }
+            if (saved_role != LAYER_ROLE_NORMAL && layer_role_from_name(parsed.name) != saved_role) {
+                const char *role_name = (saved_role == LAYER_ROLE_GND) ? "GND" : "+5V";
+                size_t len = (notice != NULL) ? strlen(notice) : 0;
+                if (len < notice_size) {
+                    snprintf(notice + len, notice_size - len,
+                             "%sThe layer \"%s\" was renamed to \"%s\". Layers now get their ground or power "
+                             "function from their name, so this keeps the circuit working as before.",
+                             len > 0 ? "\n\n" : "", parsed.name, role_name);
+                }
+                snprintf(parsed.name, sizeof(parsed.name), "%s", role_name);
             }
             if (slot >= 0 && slot < MAX_LAYERS) circuit->layers[slot] = parsed;
 

@@ -156,7 +156,8 @@ void app_load_from_file(App *app, const char *path) {
        so a file saved before that existed still resets to this default,
        exactly like before */
     camera_init(&app->camera);
-    if (!schematic_load(&app->circuit, &app->camera, path)) {
+    char notice[512];
+    if (!schematic_load(&app->circuit, &app->camera, path, notice, sizeof(notice))) {
         platform_show_error(app->window, "Could not open that file - it may not be a valid Isonic schematic.");
         return;
     }
@@ -167,6 +168,7 @@ void app_load_from_file(App *app, const char *path) {
     snprintf(app->current_file_path, sizeof(app->current_file_path), "%s", path);
     app->dirty = 0;
     app_update_window_title(app);
+    if (notice[0] != '\0') platform_show_info(app->window, notice);
 }
 
 int app_save_current(App *app) {
