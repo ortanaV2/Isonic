@@ -109,7 +109,7 @@ static void app_update_window_title(App *app) {
 
 void app_init(App *app, int window_w, int window_h, float ui_scale, SDL_Window *window) {
     app->window = window;
-    app->move_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_SIZEALL);
+    app->move_cursor = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_CROSSHAIR);
     app->move_cursor_shown = 0;
     app->ui_scale = ui_scale;
     circuit_init(&app->circuit);
@@ -226,7 +226,7 @@ void app_shutdown(App *app) {
     }
 }
 
-/* Shows the four-way move cursor for as long as an element is being dragged.
+/* Shows the crosshair cursor for as long as an element is being dragged.
    Resizing a Section by its corner doesn't move it, so that keeps the arrow. */
 static void update_mouse_cursor(App *app) {
     int moving = app->drag_kind != DRAG_NONE && app->drag_kind != DRAG_SECTION_HANDLE;

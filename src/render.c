@@ -565,8 +565,8 @@ static void render_wire_endpoint_marks(SDL_Renderer *renderer, const Camera *cam
 
 /* Pure multiples of the ordinary dot radius with no minimum size, so the
    highlight keeps the same proportions to the wires at every zoom level. */
-#define NODE_HIGHLIGHT_SCALE 1.5f
-#define NODE_HIGHLIGHT_VIA_SCALE 2.4f /* a via's own ring is already 1.6x a plain dot */
+#define NODE_HIGHLIGHT_SCALE 1.3f
+#define NODE_HIGHLIGHT_VIA_SCALE (1.6f * NODE_HIGHLIGHT_SCALE) /* a via's own ring is already 1.6x a plain dot */
 
 void render_wire_node_highlight(SDL_Renderer *renderer, const Camera *cam, const Circuit *circuit, int x, int y) {
     int has_via = circuit_find_via_at(circuit, x, y) >= 0;
