@@ -39,11 +39,37 @@ static void sn74hc00_eval(SignalValue *v, int pin_count, unsigned char *state) {
     v[10] = nand2(v[11], v[12]); /* 4Y = NOT(4A & 4B)  */
 }
 
+static const IC_Info k_sn74hc00_info = {
+    .kind = "Quad 2-input NAND gate",
+    .features = {
+        "Four independent gates",
+        "Delay 9 ns typical, 23 ns maximum",
+        "2 V to 6 V supply, 4 mA outputs",
+    },
+    .usage = "General logic, any other gate can be built from it. The replacement has the same pinout "
+             "and function.",
+    .replaced_by = "CD74HC00E",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC00N/277209",
+};
+
 static const IC_Def k_sn74hc00_def = {
     .name = "SN74HC00N",
     .pin_count = 14,
     .pins = k_sn74hc00_pins,
     .eval = sn74hc00_eval,
+    .info = &k_sn74hc00_info,
+};
+
+static const IC_Info k_cd74hc00_info = {
+    .kind = "Quad 2-input NAND gate",
+    .features = {
+        "Four independent gates",
+        "Delay 23 ns maximum",
+        "2 V to 6 V supply, 4 mA outputs",
+    },
+    .usage = "General logic, any other gate can be built from it. Combines two active-high signals "
+             "into an active-low one, such as WE of a RAM from write and clock.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/CD74HC00E/475884",
 };
 
 /* Same pinout and function, only the timing differs (see ic_timing.c). */
@@ -52,6 +78,7 @@ static const IC_Def k_cd74hc00_def = {
     .pin_count = 14,
     .pins = k_sn74hc00_pins,
     .eval = sn74hc00_eval,
+    .info = &k_cd74hc00_info,
 };
 
 void ic_sn74hc00_register(void) {

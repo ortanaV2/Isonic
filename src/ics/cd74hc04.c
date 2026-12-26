@@ -42,11 +42,39 @@ static void cd74hc04_eval(SignalValue *v, int pin_count, unsigned char *state) {
     v[11] = not1(v[12]); /* 6Y = NOT 6A */
 }
 
+static const IC_Info k_cd74hc04_info = {
+    .kind = "Hex inverter",
+    .features = {
+        "Six independent inverters",
+        "Delay 21 ns maximum",
+        "CMOS inputs, need about 3.5 V for high",
+        "2 V to 6 V supply, 4 mA outputs",
+    },
+    .usage = "Inverts control signals. The replacement has the same pinout and also understands the "
+             "2.4 V high level of an EEPROM or RAM.",
+    .replaced_by = "SN74HCT04N",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/CD74HC04E/475888",
+};
+
 static const IC_Def k_cd74hc04_def = {
     .name = "CD74HC04E",
     .pin_count = 14,
     .pins = k_cd74hc04_pins,
     .eval = cd74hc04_eval,
+    .info = &k_cd74hc04_info,
+};
+
+static const IC_Info k_sn74hct04_info = {
+    .kind = "Hex inverter with TTL inputs",
+    .features = {
+        "Six independent inverters",
+        "Delay 14 ns typical, 25 ns maximum",
+        "2 V already counts as high",
+        "4.5 V to 5.5 V supply, 4 mA outputs",
+    },
+    .usage = "Turns active-high control signals into the active-low ones that OE, CE or WE need. Can "
+             "be connected directly to an EEPROM or RAM.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HCT04N/277251",
 };
 
 /* Same pinout and function, but with TTL-compatible inputs, and other timing
@@ -56,6 +84,7 @@ static const IC_Def k_sn74hct04_def = {
     .pin_count = 14,
     .pins = k_cd74hc04_pins,
     .eval = cd74hc04_eval,
+    .info = &k_sn74hct04_info,
 };
 
 void ic_cd74hc04_register(void) {

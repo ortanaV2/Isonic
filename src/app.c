@@ -662,7 +662,8 @@ void app_render(App *app, SDL_Renderer *renderer) {
        Data/Layers panels, so an open dropdown never ends up tucked behind
        either one (it used to, since taskbar_render drew them together with
        the rest of the taskbar bar, first). */
-    taskbar_render_dropdowns(renderer, app->font, &app->taskbar, highlighted_ic, outside_hover_mx, outside_hover_my);
+    taskbar_render_dropdowns(renderer, app->font, &app->taskbar, highlighted_ic, app->window_w, app->window_h,
+                             outside_hover_mx, outside_hover_my);
 
     /* topmost of all - a true modal, drawn last so its scrim covers
        absolutely everything else while open - this is the one call that

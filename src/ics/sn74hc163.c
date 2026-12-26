@@ -28,10 +28,24 @@ static const IC_PinDef k_sn74hc163_pins[16] = {
     { .pin_number = 16, .name = "VCC", .direction = PIN_POWER },
 };
 
+static const IC_Info k_sn74hc163_info = {
+    .kind = "4-bit synchronous counter, loadable",
+    .features = {
+        "Counts on the rising clock edge",
+        "LOAD and CLR are active low and synchronous",
+        "Counts while ENP and ENT are high",
+        "RCO and ENT cascade several counters",
+    },
+    .usage = "Program counter with jumps. Two make 8 bits: same clock for both, RCO of the lower one "
+             "to ENT of the upper one.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC163N/376948",
+};
+
 static const IC_Def k_sn74hc163_def = {
     .name = "SN74HC163N",
     .pin_count = 16,
     .pins = k_sn74hc163_pins,
+    .info = &k_sn74hc163_info,
 };
 
 void ic_sn74hc163_register(void) {

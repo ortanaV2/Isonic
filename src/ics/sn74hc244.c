@@ -57,11 +57,25 @@ static void sn74hc244_eval(SignalValue *v, int pin_count, unsigned char *state) 
     v[2]  = buf_tristate(g2, v[16]); /* 2Y4 = 2A4 */
 }
 
+static const IC_Info k_sn74hc244_info = {
+    .kind = "Octal buffer with tri-state outputs",
+    .features = {
+        "Two groups of 4 bits, one OE each",
+        "OE is active low",
+        "Delay 13 ns typical, 29 ns maximum",
+        "2 V to 6 V supply, 6 mA outputs",
+    },
+    .usage = "Puts a register on the bus while it keeps feeding something else, such as the ALU. "
+             "Connect both OE pins together to switch all 8 bits.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC244N/277228",
+};
+
 static const IC_Def k_sn74hc244_def = {
     .name = "SN74HC244N",
     .pin_count = 20,
     .pins = k_sn74hc244_pins,
     .eval = sn74hc244_eval,
+    .info = &k_sn74hc244_info,
 };
 
 void ic_sn74hc244_register(void) {

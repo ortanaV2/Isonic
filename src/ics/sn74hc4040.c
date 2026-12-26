@@ -30,10 +30,24 @@ static const IC_PinDef k_sn74hc4040_pins[16] = {
     { .pin_number = 16, .name = "VCC", .direction = PIN_POWER },
 };
 
+static const IC_Info k_sn74hc4040_info = {
+    .kind = "12-bit binary ripple counter",
+    .features = {
+        "Counts on the falling clock edge",
+        "CLR is active high and asynchronous",
+        "Outputs change one after another",
+        "2 V to 6 V supply, 4 mA outputs",
+    },
+    .usage = "Divides a clock or steps through an EEPROM. Can not load a value, so it is no program "
+             "counter for jumps.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC4040N/376736",
+};
+
 static const IC_Def k_sn74hc4040_def = {
     .name = "SN74HC4040N",
     .pin_count = 16,
     .pins = k_sn74hc4040_pins,
+    .info = &k_sn74hc4040_info,
 };
 
 void ic_sn74hc4040_register(void) {

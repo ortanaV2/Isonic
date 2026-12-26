@@ -62,11 +62,26 @@ static void cd4555_eval(SignalValue *v, int pin_count, unsigned char *state) {
     demux4_active_high_section(v, y2, v[14], v[13], v[12]); /* 2E, 2A, 2B */
 }
 
+static const IC_Info k_cd4555_info = {
+    .kind = "Dual 1-of-4 decoder / demultiplexer",
+    .features = {
+        "Selected output goes high",
+        "Active-low enable per section",
+        "Slow: 440 ns maximum at 5 V",
+        "Weak outputs, about 0.5 mA at 5 V",
+    },
+    .usage = "Decodes two select bits into one of four lines. The replacement is about ten times as "
+             "fast and has eight outputs, but only one section.",
+    .replaced_by = "CD74HCT238E",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/CD4555BE/528390",
+};
+
 static const IC_Def k_cd4555_def = {
     .name = "CD4555BE",
     .pin_count = 16,
     .pins = k_cd4555_pins,
     .eval = cd4555_eval,
+    .info = &k_cd4555_info,
 };
 
 void ic_cd4555_register(void) {

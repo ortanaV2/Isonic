@@ -53,11 +53,25 @@ static void sn74hct245_eval(SignalValue *v, int pin_count, unsigned char *state)
     }
 }
 
+static const IC_Info k_sn74hct245_info = {
+    .kind = "Octal bus transceiver with tri-state outputs",
+    .features = {
+        "DIR high: A to B, low: B to A",
+        "OE is active low and isolates both sides",
+        "2 V already counts as high",
+        "4.5 V to 5.5 V supply, 6 mA outputs",
+    },
+    .usage = "Connects an EEPROM or RAM to the bus: it accepts their 2.4 V high level and drives the "
+             "bus with full CMOS levels.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HCT245N/277258",
+};
+
 static const IC_Def k_sn74hct245_def = {
     .name = "SN74HCT245N",
     .pin_count = 20,
     .pins = k_sn74hct245_pins,
     .eval = sn74hct245_eval,
+    .info = &k_sn74hct245_info,
 };
 
 void ic_sn74hct245_register(void) {

@@ -53,11 +53,25 @@ static void sn74hc153_eval(SignalValue *v, int pin_count, unsigned char *state) 
     v[8] = mux_section(v[14], c2, a, b); /* 2Y */
 }
 
+static const IC_Info k_sn74hc153_info = {
+    .kind = "Dual 4-to-1 multiplexer",
+    .features = {
+        "Two sections that share the select lines",
+        "Active-low enable G per section",
+        "No tri-state, a disabled output is low",
+        "2 V to 6 V supply, 6 mA outputs",
+    },
+    .usage = "Picks one of four sources for two bits at once. Four of them switch an 8-bit path, for "
+             "example between ALU operations.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC153N/376970",
+};
+
 static const IC_Def k_sn74hc153_def = {
     .name = "SN74HC153N",
     .pin_count = 16,
     .pins = k_sn74hc153_pins,
     .eval = sn74hc153_eval,
+    .info = &k_sn74hc153_info,
 };
 
 void ic_sn74hc153_register(void) {

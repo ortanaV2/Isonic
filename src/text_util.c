@@ -112,3 +112,37 @@ void text_util_query_texture_size(TTF_Font *font, SDL_Texture *texture, int *out
     *out_w = (int)lroundf(w / s);
     *out_h = (int)lroundf(h / s);
 }
+
+int text_util_draw_wrapped(SDL_Renderer *renderer, TTF_Font *font, const char *text, int x, int y, int max_w,
+                           int line_h, const SDL_Color *draw_col) {
+    char line[256] = "";
+    int line_y = y;
+    int lines = 0;
+    const char *p = text;
+    while (*p != '\0') {
+        const char *word_start = p;
+        while (*p != '\0' && *p != ' ') p++;
+        int word_len = (int)(p - word_start);
+        if (*p == ' ') p++;
+
+        char trial[256];
+        if (line[0] != '\0') snprintf(trial, sizeof(trial), "%s %.*s", line, word_len, word_start);
+        else snprintf(trial, sizeof(trial), "%.*s", word_len, word_start);
+
+        int tw, th;
+        text_util_measure(font, trial, &tw, &th);
+        if (tw > max_w && line[0] != '\0') {
+            if (draw_col != NULL) text_util_draw(renderer, font, line, x, line_y, *draw_col);
+            line_y += line_h;
+            lines++;
+            snprintf(line, sizeof(line), "%.*s", word_len, word_start);
+        } else {
+            snprintf(line, sizeof(line), "%s", trial);
+        }
+    }
+    if (line[0] != '\0') {
+        if (draw_col != NULL) text_util_draw(renderer, font, line, x, line_y, *draw_col);
+        lines++;
+    }
+    return lines;
+}

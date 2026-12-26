@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "taskbar.h"
+#include "ic_registry.h"
 #include "text_util.h"
 #include "theme.h"
 
@@ -54,7 +55,8 @@ typedef struct {
 } MenuItem;
 
 /* The full component catalog, Falstad-style categorized. Add a new IC here
-   (and bump MENU_MAX_ITEMS in taskbar.h if this ever grows past it) -
+   (and bump MENU_MAX_ITEMS in taskbar.h if this ever grows past it). What the
+   info card says about it comes from its own file in src/ics/ -
    nothing else about the menu needs to change, it lays itself out from this
    table. */
 static const MenuItem k_menu_items[] = {
@@ -397,6 +399,7 @@ void taskbar_init(Taskbar *tb) {
     }
     for (int i = 0; i < MENU_MAX_ITEMS; i++) tb->item_textures[i] = NULL;
     tb->menu_open = 0;
+    ic_card_close(&tb->ic_card);
     taskbar_layout(tb, 800);
 }
 
@@ -708,7 +711,7 @@ void taskbar_render(SDL_Renderer *renderer, TTF_Font *font, Taskbar *tb, Tool ac
 }
 
 void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *tb, const char *active_ic_name,
-                               int hover_x, int hover_y) {
+                               int window_w, int window_h, int hover_x, int hover_y) {
     if (tb->file_menu_open) {
         SDL_Rect frows[FILE_MENU_COUNT];
         int fn = layout_file_menu_rows(tb, frows, FILE_MENU_COUNT);
@@ -736,7 +739,10 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
         }
     }
 
-    if (!tb->menu_open) return;
+    if (!tb->menu_open) {
+        ic_card_close(&tb->ic_card);
+        return;
+    }
 
     MenuRow rows[MENU_MAX_ROWS];
     int n = layout_menu_rows(tb, rows, MENU_MAX_ROWS);
@@ -748,6 +754,8 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
     set_draw_color(renderer, theme_current()->panel_border, 255);
     SDL_RenderDrawRect(renderer, &panel);
 
+    const IC_Def *hovered_ic = NULL;
+    int hovered_row_y = 0;
     for (int i = 0; i < n; i++) {
         const MenuRow *row = &rows[i];
         int hovered = (hover_x >= row->rect.x && hover_x < row->rect.x + row->rect.w &&
@@ -762,6 +770,10 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
             label_x = row->rect.x + 10;
         } else {
             const MenuItem *item = &k_menu_items[row->item_index];
+            if (hovered) {
+                hovered_ic = ic_registry_get(item->ic_name);
+                hovered_row_y = row->rect.y;
+            }
             int selected = (active_ic_name != NULL && strcmp(item->ic_name, active_ic_name) == 0);
             if (selected) {
                 set_draw_color(renderer, hovered ? theme_current()->menu_row_active_hover : theme_current()->accent, 255);
@@ -779,6 +791,9 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
             SDL_RenderCopy(renderer, label, NULL, &dst);
         }
     }
+
+    ic_card_update(&tb->ic_card, hovered_ic, hovered_row_y, hover_x, hover_y);
+    ic_card_render(renderer, font, &tb->ic_card, &panel, window_w, window_h, hover_x, hover_y);
 }
 
 TaskbarClickKind taskbar_handle_click(Taskbar *tb, int x, int y, Tool *out_tool, const char **out_ic_name,
@@ -825,6 +840,12 @@ TaskbarClickKind taskbar_handle_click(Taskbar *tb, int x, int y, Tool *out_tool,
     }
 
     if (tb->menu_open) {
+        if (ic_card_link_covers_point(&tb->ic_card, x, y)) {
+            *out_ic_name = tb->ic_card.ic->name;
+            return TASKBAR_CLICK_PRODUCT_PAGE;
+        }
+        if (ic_card_covers_point(&tb->ic_card, x, y)) return TASKBAR_CLICK_CONSUMED;
+
         MenuRow rows[MENU_MAX_ROWS];
         int n = layout_menu_rows(tb, rows, MENU_MAX_ROWS);
         for (int i = 0; i < n; i++) {
@@ -832,6 +853,7 @@ TaskbarClickKind taskbar_handle_click(Taskbar *tb, int x, int y, Tool *out_tool,
             if (x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h) {
                 if (rows[i].is_category) {
                     tb->category_expanded[rows[i].category] = !tb->category_expanded[rows[i].category];
+                    ic_card_close(&tb->ic_card); /* its row may have moved */
                     return TASKBAR_CLICK_CONSUMED;
                 }
                 tb->menu_open = 0;
@@ -859,6 +881,7 @@ int taskbar_covers_point(const Taskbar *tb, int x, int y) {
     }
 
     if (!tb->menu_open) return 0;
+    if (ic_card_covers_point(&tb->ic_card, x, y)) return 1;
 
     MenuRow rows[MENU_MAX_ROWS];
     int n = layout_menu_rows(tb, rows, MENU_MAX_ROWS);

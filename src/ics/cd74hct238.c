@@ -64,11 +64,25 @@ static void cd74hct238_eval(SignalValue *v, int pin_count, unsigned char *state)
     }
 }
 
+static const IC_Info k_cd74hct238_info = {
+    .kind = "1-of-8 decoder / demultiplexer",
+    .features = {
+        "Selected output goes high, all others low",
+        "Enabled by G1 high, G2A and G2B low",
+        "2 V already counts as high",
+        "4.5 V to 5.5 V supply, 4 mA outputs",
+    },
+    .usage = "Selects one of eight registers or memory chips from three bits. Fits active-high inputs "
+             "such as the LE of a latch, and can be connected directly to an EEPROM.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/CD74HCT238E/38430",
+};
+
 static const IC_Def k_cd74hct238_def = {
     .name = "CD74HCT238E",
     .pin_count = 16,
     .pins = k_cd74hct238_pins,
     .eval = cd74hct238_eval,
+    .info = &k_cd74hct238_info,
 };
 
 void ic_cd74hct238_register(void) {

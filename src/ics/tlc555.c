@@ -39,10 +39,38 @@ static const IC_PinDef k_tlc555_pins[8] = {
     { .pin_number = 8, .name = "VCC", .direction = PIN_POWER },
 };
 
+static const IC_Info k_tlc555_info = {
+    .kind = "CMOS timer",
+    .features = {
+        "Pin-compatible with the NE555",
+        "Up to 2.1 MHz",
+        "2 V to 15 V supply",
+        "Sinks far more current than it sources",
+    },
+    .usage = "Slow clock or a single pulse, set by resistors and a capacitor. The replacement has the "
+             "same pinout and function.",
+    .replaced_by = "LMC555CN",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/TLC555CP/277502",
+};
+
 static const IC_Def k_tlc555_def = {
     .name = "TLC555",
     .pin_count = 8,
     .pins = k_tlc555_pins,
+    .info = &k_tlc555_info,
+};
+
+static const IC_Info k_lmc555_info = {
+    .kind = "CMOS timer",
+    .features = {
+        "Pin-compatible with the NE555",
+        "Up to 3 MHz",
+        "CMOS-compatible output at 5 V",
+        "RESET is active low",
+    },
+    .usage = "Slow clock for testing, set by two resistors and a capacitor. Isonic has neither, so "
+             "here it takes half a second per phase.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/LMC555CN-NOPB/32623",
 };
 
 /* Same pinout and function, only the timing differs (see ic_timing.c). */
@@ -50,6 +78,7 @@ static const IC_Def k_lmc555_def = {
     .name = "LMC555CN",
     .pin_count = 8,
     .pins = k_tlc555_pins,
+    .info = &k_lmc555_info,
 };
 
 void ic_tlc555_register(void) {

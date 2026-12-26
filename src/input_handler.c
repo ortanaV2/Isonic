@@ -571,6 +571,13 @@ static int handle_taskbar_click(App *app, int mx, int my) {
         app->place_rotation = 0;
         return 1;
     }
+    if (kind == TASKBAR_CLICK_PRODUCT_PAGE) {
+        /* the menu stays open, to go on reading or placing after a look */
+        if (SDL_OpenURL(ic_registry_get(ic_name)->info->product_url) != 0) {
+            platform_show_error(app->window, "Could not open the web browser.");
+        }
+        return 1;
+    }
     if (kind == TASKBAR_CLICK_FILE_MENU_ITEM) {
         dispatch_file_menu_item(app, file_item);
         return 1;

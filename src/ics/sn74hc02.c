@@ -43,11 +43,24 @@ static void sn74hc02_eval(SignalValue *v, int pin_count, unsigned char *state) {
     v[12] = nor2(v[10], v[11]); /* 4Y = NOT(4A | 4B) */
 }
 
+static const IC_Info k_sn74hc02_info = {
+    .kind = "Quad 2-input NOR gate",
+    .features = {
+        "Four independent gates",
+        "Delay 9 ns typical, 23 ns maximum",
+        "2 V to 6 V supply, 4 mA outputs",
+    },
+    .usage = "Two cross-coupled gates form an SR latch. With an inverter they turn one clock into two "
+             "phases that are never high together.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC02N/277210",
+};
+
 static const IC_Def k_sn74hc02_def = {
     .name = "SN74HC02N",
     .pin_count = 14,
     .pins = k_sn74hc02_pins,
     .eval = sn74hc02_eval,
+    .info = &k_sn74hc02_info,
 };
 
 void ic_sn74hc02_register(void) {

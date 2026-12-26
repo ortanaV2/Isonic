@@ -61,11 +61,25 @@ static void cd74hc283_eval(SignalValue *v, int pin_count, unsigned char *state) 
     v[8] = carry;                          /* C4 */
 }
 
+static const IC_Info k_cd74hc283_info = {
+    .kind = "4-bit full adder with fast carry",
+    .features = {
+        "Adds A, B and the carry input C0",
+        "Internal carry lookahead",
+        "Delay 53 ns maximum from A or B to the sum",
+        "2 V to 6 V supply, 4 mA outputs",
+    },
+    .usage = "Core of an ALU. For 8 bits, connect C4 of the lower adder to C0 of the upper one. With "
+             "an SN74HC86N at B it also subtracts.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/CD74HC283E/555829",
+};
+
 static const IC_Def k_cd74hc283_def = {
     .name = "CD74HC283E",
     .pin_count = 16,
     .pins = k_cd74hc283_pins,
     .eval = cd74hc283_eval,
+    .info = &k_cd74hc283_info,
 };
 
 void ic_cd74hc283_register(void) {

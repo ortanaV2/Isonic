@@ -53,8 +53,9 @@ tool.
   its address/data/control pins, or filled from a text file.
 - **Custom ICs** — new chips are added by defining their pinout and behavior
   once (see `src/ics/`); they then show up in the parts menu like any
-  built-in part. Their delays go into `src/ic_timing.c`; without an entry
-  there, they get typical HC values.
+  built-in part once they are listed in `src/taskbar.c`. The description and
+  product link on the info card are part of the definition, too. Their delays go
+  into `src/ic_timing.c`; without an entry there, they get typical HC values.
 - **Annotations** — Section-Labeling draws a labeled, resizable, lockable
   rectangle to frame off part of a schematic; Text Label drops a single
   freestanding line of text — both purely organizational, with no effect on
@@ -121,7 +122,9 @@ Shift/Ctrl+Shift layer-preview chord) can be rebound from the Settings popup.
 Tools are also selectable from the taskbar at the top of the window (Select,
 Wire, Via, Input, Output). The **Components** button opens a categorized,
 fold-up parts menu — click a category to expand it, then click a part to
-start placing it:
+start placing it. Rest the cursor on a part to see its key features, what it is
+typically used for and, for an obsolete one, its replacement. **View on DigiKey**
+on that card opens its product page at DigiKey Austria in the browser. The parts:
 
 - **Logic Gates** — AND (SN74HC08N), OR (SN74HC32N), NOT (SN74HCT04N,
   SN74HC540N), NAND (CD74HC00E), NOR (SN74HC02N), XOR (SN74HC86N)

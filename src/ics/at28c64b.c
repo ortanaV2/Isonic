@@ -48,11 +48,25 @@ static const IC_MemoryDef k_at28c64b_memory = {
     .address_pins = { 10, 9, 8, 7, 6, 5, 4, 3, 25, 24, 21, 23, 2 },
 };
 
+static const IC_Info k_at28c64b_info = {
+    .kind = "EEPROM, 8K x 8",
+    .features = {
+        "150 ns access time, up to 10 ms per write",
+        "Keeps its data without power",
+        "CE, OE and WE are active low",
+        "High level only guaranteed to 2.4 V",
+    },
+    .usage = "Program or microcode memory, or a lookup table. Too slow at writing for working memory. "
+             "Needs an SN74HCT245N between its data pins and an HC bus.",
+    .product_url = "https://www.digikey.at/de/products/detail/microchip-technology/AT28C64B-15PU/1008529",
+};
+
 static const IC_Def k_at28c64b_def = {
     .name = "AT28C64B-15PU",
     .pin_count = 28,
     .pins = k_at28c64b_pins,
     .memory = &k_at28c64b_memory,
+    .info = &k_at28c64b_info,
 };
 
 void ic_at28c64b_register(void) {

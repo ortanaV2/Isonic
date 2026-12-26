@@ -35,6 +35,19 @@ typedef struct {
     int is_ram;       /* starts with random contents instead of erased */
 } IC_MemoryDef;
 
+#define IC_INFO_MAX_FEATURES 4
+
+/* What the info card in the Components dropdown says about an IC, see
+   ic_card.h. The figures are from the datasheet, delays under the same
+   conditions as in ic_timing.c. */
+typedef struct {
+    const char *kind;                           /* e.g. "Quad 2-input AND gate" */
+    const char *features[IC_INFO_MAX_FEATURES]; /* two to four, unused ones stay NULL */
+    const char *usage;                          /* what it's typically used for */
+    const char *replaced_by;                    /* name of the newer IC if this one is obsolete, else NULL */
+    const char *product_url;                    /* product page at DigiKey Austria */
+} IC_Info;
+
 typedef struct IC_Def {
     const char *name;             /* unique registry key, e.g. "SN74HC08N" */
     int pin_count;
@@ -52,6 +65,7 @@ typedef struct IC_Def {
        the pin drives, SIG_HIZ while it is an input. */
     void (*eval)(SignalValue *pin_values, int pin_count, unsigned char *state);
     const IC_MemoryDef *memory; /* NULL unless this is a memory IC */
+    const IC_Info *info;        /* NULL: no info card */
 } IC_Def;
 
 #define IC_REGISTRY_MAX 64

@@ -33,6 +33,12 @@ void text_util_draw_scaled_rotated(SDL_Renderer *renderer, TTF_Font *font, const
 /* Returns the rendered pixel width/height of text, or 0/0 if font is NULL. */
 void text_util_measure(TTF_Font *font, const char *text, int *out_w, int *out_h);
 
+/* Walks text word by word, greedily packing each line up to max_w, the lines
+   line_h apart. draw_col is NULL for a dry run (measure only, no drawing).
+   Returns the line count either way. */
+int text_util_draw_wrapped(SDL_Renderer *renderer, TTF_Font *font, const char *text, int x, int y, int max_w,
+                           int line_h, const SDL_Color *draw_col);
+
 /* Baseline-to-top (ascent) and baseline-to-bottom (descent, negative per
    SDL_ttf's own convention) font metrics, 0/0 if font is NULL. text_util_
    measure's height is the full ascent-to-descent line box - most ordinary

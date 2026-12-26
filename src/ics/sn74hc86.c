@@ -38,11 +38,24 @@ static void sn74hc86_eval(SignalValue *v, int pin_count, unsigned char *state) {
     v[10] = xor2(v[11], v[12]); /* 4Y = 4A ^ 4B  */
 }
 
+static const IC_Info k_sn74hc86_info = {
+    .kind = "Quad 2-input XOR gate",
+    .features = {
+        "Four independent gates",
+        "Delay 12 ns typical, 25 ns maximum",
+        "2 V to 6 V supply, 4 mA outputs",
+    },
+    .usage = "Inverts a bit on demand: in front of an adder, a high SUB signal turns A + B into A - "
+             "B. Also compares two bits.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC86N/376842",
+};
+
 static const IC_Def k_sn74hc86_def = {
     .name = "SN74HC86N",
     .pin_count = 14,
     .pins = k_sn74hc86_pins,
     .eval = sn74hc86_eval,
+    .info = &k_sn74hc86_info,
 };
 
 void ic_sn74hc86_register(void) {

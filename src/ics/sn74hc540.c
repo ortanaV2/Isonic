@@ -66,11 +66,24 @@ static void sn74hc540_eval(SignalValue *v, int pin_count, unsigned char *state) 
     v[10] = buf_inv_tristate(oe1, oe2, v[8]);  /* Y8 = NOT A8 */
 }
 
+static const IC_Info k_sn74hc540_info = {
+    .kind = "Octal inverting buffer with tri-state outputs",
+    .features = {
+        "Inputs on one side, outputs on the other",
+        "Drives only while OE1 and OE2 are both low",
+        "Delay 10 ns typical, 25 ns maximum",
+        "2 V to 6 V supply, 6 mA outputs",
+    },
+    .usage = "Inverts a whole byte, or puts it inverted on the bus.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC540N/376740",
+};
+
 static const IC_Def k_sn74hc540_def = {
     .name = "SN74HC540N",
     .pin_count = 20,
     .pins = k_sn74hc540_pins,
     .eval = sn74hc540_eval,
+    .info = &k_sn74hc540_info,
 };
 
 void ic_sn74hc540_register(void) {

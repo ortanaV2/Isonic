@@ -39,10 +39,24 @@ static const IC_PinDef k_tc74hc373_pins[20] = {
     { .pin_number = 20, .name = "VCC", .direction = PIN_POWER },
 };
 
+static const IC_Info k_tc74hc373_info = {
+    .kind = "Octal D-latch with tri-state outputs",
+    .features = {
+        "Follows D while LE is high, holds while low",
+        "OE is active low",
+        "Delay 14 ns typical, 31 ns maximum",
+        "2 V to 6 V supply, 6 mA outputs",
+    },
+    .usage = "Level-triggered 8-bit register that can sit directly on the bus. Do not feed its output "
+             "back to its input while LE is high.",
+    .product_url = "https://www.digikey.at/de/products/detail/toshiba-semiconductor-and-storage/TC74HC373APF/870501",
+};
+
 static const IC_Def k_tc74hc373_def = {
     .name = "TC74HC373APF",
     .pin_count = 20,
     .pins = k_tc74hc373_pins,
+    .info = &k_tc74hc373_info,
 };
 
 void ic_tc74hc373_register(void) {

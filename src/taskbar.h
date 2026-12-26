@@ -3,6 +3,7 @@
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
+#include "ic_card.h"
 
 #define TASKBAR_HEIGHT 44
 
@@ -95,6 +96,7 @@ typedef struct {
 
     int menu_open;
     int category_expanded[MENU_CAT_COUNT];
+    IC_Card ic_card; /* info on the hovered IC, next to the Components dropdown */
 } Taskbar;
 
 typedef enum {
@@ -102,6 +104,7 @@ typedef enum {
     TASKBAR_CLICK_CONSUMED,       /* landed on taskbar chrome (menu/dropdown toggle, category fold) - nothing further to do */
     TASKBAR_CLICK_TOOL,           /* a plain tool button was clicked - see *out_tool */
     TASKBAR_CLICK_IC,             /* a specific IC was chosen from the Components dropdown - see *out_ic_name */
+    TASKBAR_CLICK_PRODUCT_PAGE,   /* the link on the info card was clicked - see *out_ic_name for whose */
     TASKBAR_CLICK_FILE_MENU_ITEM, /* a File dropdown row was chosen - see *out_file_item */
     TASKBAR_CLICK_SETTINGS        /* the Settings button was clicked - caller opens the Settings popup */
 } TaskbarClickKind;
@@ -132,9 +135,10 @@ void taskbar_render(SDL_Renderer *renderer, TTF_Font *font, Taskbar *tb, Tool ac
    tucked behind either one. active_ic_name (may be NULL) highlights the
    matching Components row, same idea as taskbar_render's active_tool
    highlighting its button; hover_x/hover_y light up whichever dropdown row -
-   category or item - the cursor is directly over. */
+   category or item - the cursor is directly over, and open the info card (see
+   ic_card.h) after a moment. */
 void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *tb, const char *active_ic_name,
-                               int hover_x, int hover_y);
+                               int window_w, int window_h, int hover_x, int hover_y);
 /* Frees the cached label textures; call once at shutdown. */
 void taskbar_shutdown(Taskbar *tb);
 
@@ -149,7 +153,7 @@ TaskbarClickKind taskbar_handle_click(Taskbar *tb, int x, int y, Tool *out_tool,
                                        FileMenuItem *out_file_item);
 
 /* True if (x,y) falls anywhere within the taskbar strip or (if open) the
-   dropdown panel - used to swallow right/middle clicks there instead of
+   dropdown panel including its info card - used to swallow right/middle clicks there instead of
    letting them act on the circuit underneath. */
 int taskbar_covers_point(const Taskbar *tb, int x, int y);
 

@@ -39,11 +39,23 @@ static void sn74hc32_eval(SignalValue *v, int pin_count, unsigned char *state) {
     v[10] = or2(v[11], v[12]); /* 4Y = 4A | 4B  */
 }
 
+static const IC_Info k_sn74hc32_info = {
+    .kind = "Quad 2-input OR gate",
+    .features = {
+        "Four independent gates",
+        "Delay 10 ns typical, 25 ns maximum",
+        "2 V to 6 V supply, 4 mA outputs",
+    },
+    .usage = "Combines control signals, for example when several instructions load the same register.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC32N/277235",
+};
+
 static const IC_Def k_sn74hc32_def = {
     .name = "SN74HC32N",
     .pin_count = 14,
     .pins = k_sn74hc32_pins,
     .eval = sn74hc32_eval,
+    .info = &k_sn74hc32_info,
 };
 
 void ic_sn74hc32_register(void) {

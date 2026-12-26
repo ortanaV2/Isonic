@@ -69,11 +69,25 @@ static void sn74hc151_eval(SignalValue *v, int pin_count, unsigned char *state) 
     v[5] = not1(y); /* W = NOT Y */
 }
 
+static const IC_Info k_sn74hc151_info = {
+    .kind = "8-to-1 multiplexer",
+    .features = {
+        "Three select lines A, B and C",
+        "Output Y and its inverse W",
+        "Active-low enable G, no tri-state",
+        "2 V to 6 V supply, 6 mA outputs",
+    },
+    .usage = "Picks one of eight signals, for example the flag that a conditional jump tests. Can "
+             "also implement any logic function of three inputs.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC151N/376974",
+};
+
 static const IC_Def k_sn74hc151_def = {
     .name = "SN74HC151N",
     .pin_count = 16,
     .pins = k_sn74hc151_pins,
     .eval = sn74hc151_eval,
+    .info = &k_sn74hc151_info,
 };
 
 void ic_sn74hc151_register(void) {

@@ -47,11 +47,25 @@ static const IC_MemoryDef k_as6c62256_memory = {
     .is_ram = 1,
 };
 
+static const IC_Info k_as6c62256_info = {
+    .kind = "Static RAM, 32K x 8",
+    .features = {
+        "55 ns access time",
+        "Common data pins for reading and writing",
+        "CE, OE and WE are active low",
+        "High level only guaranteed to 2.4 V",
+    },
+    .usage = "Working memory of a CPU. Needs an SN74HCT245N between its data pins and an HC bus. "
+             "Forgets everything without power.",
+    .product_url = "https://www.digikey.at/de/products/detail/alliance-memory-inc/AS6C62256-55PCN/4234592",
+};
+
 static const IC_Def k_as6c62256_def = {
     .name = "AS6C62256-55PCN",
     .pin_count = 28,
     .pins = k_as6c62256_pins,
     .memory = &k_as6c62256_memory,
+    .info = &k_as6c62256_info,
 };
 
 void ic_as6c62256_register(void) {

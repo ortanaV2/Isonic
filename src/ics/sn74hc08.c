@@ -38,11 +38,24 @@ static void sn74hc08_eval(SignalValue *v, int pin_count, unsigned char *state) {
     v[10] = and2(v[11], v[12]); /* 4Y = 4A & 4B  */
 }
 
+static const IC_Info k_sn74hc08_info = {
+    .kind = "Quad 2-input AND gate",
+    .features = {
+        "Four independent gates",
+        "Delay 10 ns typical, 25 ns maximum",
+        "2 V to 6 V supply, 4 mA outputs",
+    },
+    .usage = "Gates a control signal with the clock, so that a latch only opens once its LE signal "
+             "has settled.",
+    .product_url = "https://www.digikey.at/de/products/detail/texas-instruments/SN74HC08N/277216",
+};
+
 static const IC_Def k_sn74hc08_def = {
     .name = "SN74HC08N",
     .pin_count = 14,
     .pins = k_sn74hc08_pins,
     .eval = sn74hc08_eval,
+    .info = &k_sn74hc08_info,
 };
 
 void ic_sn74hc08_register(void) {

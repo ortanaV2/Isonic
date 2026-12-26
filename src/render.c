@@ -1411,46 +1411,10 @@ int render_diagnostics_panel(SDL_Renderer *renderer, TTF_Font *font, int window_
 #define DIAG_TOOLTIP_LINE_H 18
 #define DIAG_TOOLTIP_PAD 8
 
-/* Shared by the line-count dry run and the actual draw below - walks text
-   word by word, greedily packing each line up to max_w. draw_col is NULL
-   for the dry run (measure only, no drawing). Returns the line count either way. */
-static int wrap_text(SDL_Renderer *renderer, TTF_Font *font, const char *text, int x, int y, int max_w, const SDL_Color *draw_col) {
-    char line[256] = "";
-    int line_y = y;
-    int lines = 0;
-    const char *p = text;
-    while (*p != '\0') {
-        const char *word_start = p;
-        while (*p != '\0' && *p != ' ') p++;
-        int word_len = (int)(p - word_start);
-        if (*p == ' ') p++;
-
-        char trial[256];
-        if (line[0] != '\0') snprintf(trial, sizeof(trial), "%s %.*s", line, word_len, word_start);
-        else snprintf(trial, sizeof(trial), "%.*s", word_len, word_start);
-
-        int tw, th;
-        text_util_measure(font, trial, &tw, &th);
-        if (tw > max_w && line[0] != '\0') {
-            if (draw_col != NULL) text_util_draw(renderer, font, line, x, line_y, *draw_col);
-            line_y += DIAG_TOOLTIP_LINE_H;
-            lines++;
-            snprintf(line, sizeof(line), "%.*s", word_len, word_start);
-        } else {
-            snprintf(line, sizeof(line), "%s", trial);
-        }
-    }
-    if (line[0] != '\0') {
-        if (draw_col != NULL) text_util_draw(renderer, font, line, x, line_y, *draw_col);
-        lines++;
-    }
-    return lines;
-}
-
 void render_diagnostic_tooltip(SDL_Renderer *renderer, TTF_Font *font, const Diagnostic *diag,
                                 int anchor_x, int anchor_y, int window_w, int window_h) {
     if (font == NULL) return;
-    int line_count = wrap_text(renderer, font, diag->detail, 0, 0, DIAG_TOOLTIP_MAX_W, NULL);
+    int line_count = text_util_draw_wrapped(renderer, font, diag->detail, 0, 0, DIAG_TOOLTIP_MAX_W, DIAG_TOOLTIP_LINE_H, NULL);
     if (line_count <= 0) return;
 
     int box_w = DIAG_TOOLTIP_MAX_W + DIAG_TOOLTIP_PAD * 2;
@@ -1472,7 +1436,8 @@ void render_diagnostic_tooltip(SDL_Renderer *renderer, TTF_Font *font, const Dia
     SDL_RenderDrawRect(renderer, &box);
 
     SDL_Color text_col = theme_current()->tooltip_text;
-    wrap_text(renderer, font, diag->detail, box_x + DIAG_TOOLTIP_PAD, box_y + DIAG_TOOLTIP_PAD, DIAG_TOOLTIP_MAX_W, &text_col);
+    text_util_draw_wrapped(renderer, font, diag->detail, box_x + DIAG_TOOLTIP_PAD, box_y + DIAG_TOOLTIP_PAD,
+                           DIAG_TOOLTIP_MAX_W, DIAG_TOOLTIP_LINE_H, &text_col);
 }
 
 void render_via_tooltip(SDL_Renderer *renderer, TTF_Font *font, const char *layer_a_name, const char *layer_b_name,
