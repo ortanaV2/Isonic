@@ -12,6 +12,11 @@ typedef struct {
     int layer_slot; /* wire's layer, or -1 for a pin (pins aren't layer-tagged themselves) */
 } PointEntry;
 
+static unsigned next_topology_version(void) {
+    static unsigned version;
+    return ++version;
+}
+
 void circuit_init(Circuit *circuit) {
     memset(circuit, 0, sizeof(Circuit));
     for (int i = 0; i < MAX_WIRES; i++) {
@@ -36,6 +41,7 @@ void circuit_init(Circuit *circuit) {
         circuit->layer_order[i] = i;
     }
     circuit->layer_order_count = 4;
+    circuit->topology_version = next_topology_version();
 }
 
 /* Compares ignoring upper/lower case and spaces around name. */
@@ -362,12 +368,23 @@ static int insert_wire_chain(Circuit *circuit, int from_x, int from_y, int to_x,
     return first_idx;
 }
 
+/* One more than the highest in use, so that no two ICs share a number. */
+static int next_unit(const Circuit *circuit) {
+    int unit = 0;
+    for (int i = 0; i < circuit->component_high_water; i++) {
+        if (circuit->components[i].in_use && circuit->components[i].unit > unit) unit = circuit->components[i].unit;
+    }
+    return unit + 1;
+}
+
 int circuit_add_ic(Circuit *circuit, int grid_x, int grid_y, const IC_Def *def) {
     int idx = find_free_component_slot(circuit);
     if (idx < 0) return -1;
+    int unit = next_unit(circuit);
     Component *c = &circuit->components[idx];
     c->in_use = 1;
     component_init_ic(c, grid_x, grid_y, def);
+    c->unit = unit;
     /* claim an EEPROM's memory now rather than on its first sim step, so the
        undo snapshot taken right after placing already knows its slot -
        otherwise undoing a later delete would bring back an empty chip */
@@ -586,6 +603,7 @@ void circuit_rebuild_nets(Circuit *circuit) {
        copper on both its layers (which would otherwise keep unioning two
        nets together long after the crossing that justified it was deleted) */
     prune_dangling_vias(circuit);
+    circuit->topology_version = next_topology_version();
 
     for (int i = 0; i < TOTAL_POINTS; i++) circuit->pin_net[i] = i;
     memset(circuit->point_connection_count, 0, sizeof(circuit->point_connection_count));

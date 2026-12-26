@@ -22,14 +22,12 @@
    are ordinary digital inputs here: driving TRIG low (a real external
    trigger) starts a period; driving THRES high (a real external threshold
    trip) ends one early; RESET low aborts unconditionally - all real,
-   functional behavior. The one simplification: if NEITHER pin is being
-   externally driven (SIG_UNKNOWN - the normal astable wiring, where they'd
-   really be tied to the RC node this simulator can't represent), the chip
-   free-runs its OWN internal timer using a fixed frame count per phase
-   instead of a real RC-derived one, standing in for that missing network -
-   see TLC555_HIGH_PHASE_FRAMES/LOW_PHASE_FRAMES below. CONT (the analog
-   control-voltage pin) is modeled only for pinout fidelity, like OE on
-   TC74HC373APF - it has no digital equivalent to wire up. */
+   functional behavior. The one simplification: a pin that is NOT driven from
+   outside (the normal wiring, where it would be tied to the RC node this
+   simulator can't represent) acts after a fixed time instead of a real
+   RC-derived one - see eval_timer in sim.c, where all of this is modeled. CONT
+   (the analog control-voltage pin) is there only for pinout fidelity - it has
+   no digital equivalent to wire up. */
 static const IC_PinDef k_tlc555_pins[8] = {
     { .pin_number = 1, .name = "GND", .direction = PIN_POWER },
     { .pin_number = 2, .name = "TRIG", .direction = PIN_INPUT },  /* driving low sets the latch (starts a period) */
@@ -41,70 +39,10 @@ static const IC_PinDef k_tlc555_pins[8] = {
     { .pin_number = 8, .name = "VCC", .direction = PIN_POWER },
 };
 
-/* No combinational behavior of its own - eval() is a required, always-called
-   hook (see ic_registry.h), but all the real work happens once per real
-   frame in tlc555_clock_edge below (the free-running internal timer needs
-   the same "once per frame, not once per settle iteration" treatment a
-   clocked counter does - see sim.c's tick_clocked_ics). */
-static void tlc555_eval(SignalValue *v, int pin_count, unsigned char *state) {
-    (void)v;
-    (void)pin_count;
-    (void)state;
-}
-
-/* Frames per half-cycle of the internal free-running timer (60 FPS target -
-   see main.c's TARGET_FRAME_MS - so 30 frames/phase is a ~1 Hz square wave
-   when nothing is wired to TRIG/THRES). Arbitrary but slow enough to
-   actually watch the output blink; there's no real R/C to derive this from. */
-#define TLC555_HIGH_PHASE_FRAMES 30
-#define TLC555_LOW_PHASE_FRAMES  30
-
-static void tlc555_clock_edge(SignalValue *v, int pin_count, unsigned char *state) {
-    (void)pin_count;
-    SignalValue trig = v[1];  /* pin 2 */
-    SignalValue reset = v[3]; /* pin 4 */
-    SignalValue thres = v[5]; /* pin 6 */
-
-    int q = state[0];
-    unsigned int phase = state[1] | ((unsigned int)state[2] << 8);
-
-    if (reset == SIG_LOW) {
-        q = 0;
-        phase = 0;
-    } else if (trig == SIG_LOW) {
-        q = 1; /* external trigger - (re)start the timing period */
-        phase = 0;
-    } else if (thres == SIG_HIGH) {
-        q = 0; /* external threshold trip - end the period early */
-        phase = 0;
-    } else {
-        /* neither pin is being driven from outside - free-run the internal
-           timer as a stand-in for the RC network this circuit would
-           normally have (see file comment above) */
-        phase++;
-        if (q && phase >= TLC555_HIGH_PHASE_FRAMES) {
-            q = 0;
-            phase = 0;
-        } else if (!q && phase >= TLC555_LOW_PHASE_FRAMES) {
-            q = 1;
-            phase = 0;
-        }
-    }
-
-    state[0] = (unsigned char)q;
-    state[1] = (unsigned char)(phase & 0xFF);
-    state[2] = (unsigned char)((phase >> 8) & 0xFF);
-
-    v[2] = q ? SIG_HIGH : SIG_LOW; /* OUT */
-    v[6] = q ? SIG_HIZ : SIG_LOW;  /* DISCH */
-}
-
 static const IC_Def k_tlc555_def = {
     .name = "TLC555",
     .pin_count = 8,
     .pins = k_tlc555_pins,
-    .eval = tlc555_eval,
-    .clock_edge = tlc555_clock_edge,
 };
 
 void ic_tlc555_register(void) {

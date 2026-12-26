@@ -77,18 +77,10 @@ static int write_schematic(FILE *f, const Circuit *circuit, const Camera *camera
         char seq_hex[IC_SEQ_STATE_BYTES * 2 + 1];
         kv_hex_encode(c->seq_state, IC_SEQ_STATE_BYTES, seq_hex);
 
-        /* Every pin's last-resolved SignalValue, not just seq_state - an IC
-           like TC74HC373APF (the D-Latch) has no clock_edge and never
-           touches its own seq_state at all; its "hold while LE is low"
-           behavior instead works purely by reading back its own OUTPUT
-           pins' current value on the next eval() call (see tc74hc373.c's
-           own comment on this). Without saving that value too, every latch
-           forgets whatever it was holding the instant the file is
-           reloaded - component_init_ic zeroes every pin's value, so the
-           very first eval() after load would read SIG_LOW (0) as "the held
-           value" regardless of what was actually latched before saving.
-           Saving all pins (not just outputs) costs nothing and covers any
-           future IC built the same way, not just this one - fits in a
+        /* Every pin's last-resolved SignalValue, not just seq_state - a
+           flip-flop built from gates stores its bit in nothing but the levels
+           on its feedback wires, and would forget it on reload. Saving all
+           pins (not just outputs) costs nothing - a value fits in a
            nibble (SignalValue's largest value is 4) but hex-encoded a full
            byte at a time via kv_hex_encode, same convention seq already
            uses, rather than a bespoke nibble packer for a few bytes' saving. */
@@ -97,8 +89,8 @@ static int write_schematic(FILE *f, const Circuit *circuit, const Camera *camera
         char pinval_hex[MAX_PINS_PER_COMPONENT * 2 + 1];
         kv_hex_encode(pin_vals, (size_t)c->pin_count, pinval_hex);
 
-        snprintf(line, sizeof(line), "component ic=%s x=%d y=%d rot=%d seq=%s pinval=%s",
-                 c->ic_def->name, c->grid_x, c->grid_y, c->rotation, seq_hex, pinval_hex);
+        snprintf(line, sizeof(line), "component ic=%s x=%d y=%d rot=%d unit=%d seq=%s pinval=%s",
+                 c->ic_def->name, c->grid_x, c->grid_y, c->rotation, c->unit, seq_hex, pinval_hex);
         kv_write_line(f, line);
 
         if (ic_at28c64b_is(c)) {
@@ -292,7 +284,7 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path, char *not
                would fit exactly at the maximum pin count with zero margin. */
             char tok[96], key[32], val[80];
             char ic_name[64] = "";
-            int x = 0, y = 0, rot = 0;
+            int x = 0, y = 0, rot = 0, unit = 0;
             unsigned char seq[IC_SEQ_STATE_BYTES];
             memset(seq, 0, sizeof(seq));
             unsigned char pin_vals[MAX_PINS_PER_COMPONENT];
@@ -309,6 +301,9 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path, char *not
                 /* absent on a file saved before rotation existed - rot stays
                    0, the same "natural" orientation those files always meant */
                 else if (strcmp(key, "rot") == 0) rot = atoi(val);
+                /* absent on a file saved before units existed - circuit_add_ic
+                   then numbers them in the order of the file */
+                else if (strcmp(key, "unit") == 0) unit = atoi(val);
                 else if (strcmp(key, "seq") == 0) kv_hex_decode(val, seq, IC_SEQ_STATE_BYTES);
                 else if (strcmp(key, "pinval") == 0) {
                     /* absent on a file saved before this existed - pin_vals
@@ -333,6 +328,7 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path, char *not
             if (id >= 0) {
                 Component *c = &circuit->components[id];
                 c->rotation = rot & 3;
+                if (unit > 0) c->unit = unit;
                 if (ic_at28c64b_is(c)) {
                     /* bytes 0-1 are the memory slot this process just claimed
                        for the chip in circuit_add_ic - the ones in the file
@@ -341,10 +337,8 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path, char *not
                 } else {
                     memcpy(c->seq_state, seq, IC_SEQ_STATE_BYTES);
                 }
-                /* restores whatever each pin last resolved to (an IC like
-                   the D-Latch has no clock_edge and relies purely on
-                   reading back its own output pins to "hold" - see the
-                   pinval field's own comment in schematic_save above);
+                /* restores whatever each pin last resolved to (see the
+                   pinval field's own comment in write_schematic above);
                    bounded by this component's REAL pin_count, not whatever
                    the file's hex string happened to encode, in case the IC's
                    own pinout ever changes between save and load. */

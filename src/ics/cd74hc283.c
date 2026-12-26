@@ -37,39 +37,28 @@ static const IC_PinDef k_cd74hc283_pins[16] = {
     { .pin_number = 16, .name = "VCC", .direction = PIN_POWER },
 };
 
+/* One bit after the other, so that an undefined input only affects the outputs
+   it can really reach. Returns the sum bit. */
+static SignalValue add_bit(SignalValue a, SignalValue b, SignalValue *carry) {
+    SignalValue c = *carry;
+    int a_ok = a == SIG_LOW || a == SIG_HIGH, b_ok = b == SIG_LOW || b == SIG_HIGH, c_ok = c == SIG_LOW || c == SIG_HIGH;
+    /* two equal ones settle the carry, whatever the third is */
+    if (a_ok && (a == b || a == c)) *carry = a;
+    else if (b_ok && b == c) *carry = b;
+    else *carry = SIG_UNKNOWN;
+    if (!a_ok || !b_ok || !c_ok) return SIG_UNKNOWN;
+    return ((a == SIG_HIGH) + (b == SIG_HIGH) + (c == SIG_HIGH)) % 2 ? SIG_HIGH : SIG_LOW;
+}
+
 static void cd74hc283_eval(SignalValue *v, int pin_count, unsigned char *state) {
     (void)pin_count; /* always 16 for this IC */
     (void)state;
-
-    SignalValue a1 = v[4], b1 = v[5], a2 = v[2], b2 = v[1];
-    SignalValue a3 = v[13], b3 = v[14], a4 = v[11], b4 = v[10];
-    SignalValue c0 = v[6];
-
-    /* same CONFLICT/UNKNOWN propagation priority used throughout the other
-       combinational ICs - see CD74HCT238E's eval for the identical pattern */
-    SignalValue inputs[9] = { a1, b1, a2, b2, a3, b3, a4, b4, c0 };
-    int conflict = 0, unknown = 0;
-    for (int i = 0; i < 9; i++) {
-        if (inputs[i] == SIG_CONFLICT) conflict = 1;
-        else if (inputs[i] == SIG_UNKNOWN) unknown = 1;
-    }
-    if (conflict || unknown) {
-        SignalValue indefinite = conflict ? SIG_CONFLICT : SIG_UNKNOWN;
-        v[0] = v[3] = v[8] = v[9] = v[12] = indefinite; /* S2,S1,C4,S4,S3 */
-        return;
-    }
-
-    int a = (a4 == SIG_HIGH ? 8 : 0) | (a3 == SIG_HIGH ? 4 : 0) |
-            (a2 == SIG_HIGH ? 2 : 0) | (a1 == SIG_HIGH ? 1 : 0);
-    int b = (b4 == SIG_HIGH ? 8 : 0) | (b3 == SIG_HIGH ? 4 : 0) |
-            (b2 == SIG_HIGH ? 2 : 0) | (b1 == SIG_HIGH ? 1 : 0);
-    int sum = a + b + (c0 == SIG_HIGH ? 1 : 0); /* 0..31, bit 4 is the carry out */
-
-    v[3] = (sum & 1) ? SIG_HIGH : SIG_LOW;   /* S1 */
-    v[0] = (sum & 2) ? SIG_HIGH : SIG_LOW;   /* S2 */
-    v[12] = (sum & 4) ? SIG_HIGH : SIG_LOW;  /* S3 */
-    v[9] = (sum & 8) ? SIG_HIGH : SIG_LOW;   /* S4 */
-    v[8] = (sum & 16) ? SIG_HIGH : SIG_LOW;  /* C4 */
+    SignalValue carry = v[6];              /* C0 */
+    v[3] = add_bit(v[4], v[5], &carry);    /* S1 = A1 + B1 */
+    v[0] = add_bit(v[2], v[1], &carry);    /* S2 = A2 + B2 */
+    v[12] = add_bit(v[13], v[14], &carry); /* S3 = A3 + B3 */
+    v[9] = add_bit(v[11], v[10], &carry);  /* S4 = A4 + B4 */
+    v[8] = carry;                          /* C4 */
 }
 
 static const IC_Def k_cd74hc283_def = {

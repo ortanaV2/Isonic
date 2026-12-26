@@ -43,11 +43,9 @@ static const IC_PinDef k_at28c64b_pins[28] = {
     { .pin_number = 28, .name = "VCC", .direction = PIN_POWER },
 };
 
-/* Absolute pin index (0-based, pin_number - 1) for each address/data bit,
-   read off the pin table above - kept as named lookups instead of scattering
-   raw indices through eval()/clock_edge() below. */
-static const int k_addr_idx[13] = { 9, 8, 7, 6, 5, 4, 3, 2, 24, 23, 20, 22, 1 }; /* A0..A12 */
-static const int k_io_idx[8] = { 10, 11, 12, 14, 15, 16, 17, 18 };              /* IO0..IO7 */
+/* Absolute pin index (0-based, pin_number - 1) of A0..A12, read off the pin
+   table above. Reading and writing is modeled in sim.c, see eval_eeprom there. */
+static const int k_addr_idx[13] = { 9, 8, 7, 6, 5, 4, 3, 2, 24, 23, 20, 22, 1 };
 
 /* Per-instance memory, kept OUTSIDE Component/Circuit entirely: 8KB embedded
    in every Component would balloon Circuit (and each of undo.c's snapshots of
@@ -56,9 +54,7 @@ static const int k_io_idx[8] = { 10, 11, 12, 14, 15, 16, 17, 18 };              
    IC_SEQ_STATE_BYTES in component.h):
      bytes 0-1  slot index + 1, little endian (0 = no slot claimed yet, which
                 is what component_init_ic's memset already gives us for free)
-     byte 2     last-seen WE# level, for edge detection in clock_edge
-     byte 3     last I/O bus value seen while a write was in progress (see
-                at28c64b_eval's write-in-progress branch)
+     bytes 2-3  unused
 
    The table grows on demand, so two chips never share a slot. A deleted
    chip's slot is deliberately NOT freed right away - undo snapshots carry the
@@ -99,131 +95,13 @@ static unsigned char *at28c64b_mem_for(unsigned char *state) {
     g_slots[slot] = mem;
     state[0] = (unsigned char)((slot + 1) & 0xFF);
     state[1] = (unsigned char)((slot + 1) >> 8);
-    /* not the zeroed default, which reads as SIG_LOW: a chip dropped onto a
-       WE# line that's already HIGH would see a bogus rising edge and write */
-    state[2] = SIG_UNKNOWN;
     return mem;
-}
-
-/* Address bits below SIG_HIGH are all treated as 0 (LOW/UNKNOWN/CONFLICT
-   alike) - full per-bit CONFLICT/UNKNOWN propagation across a 13-line
-   address bus (as the small gate ICs do for their 1-3 select/input lines)
-   would be a lot of bookkeeping for a case that, on a real address bus
-   actually being decoded correctly, shouldn't arise - a deliberate
-   simplification, not an oversight. */
-static int at28c64b_address(const SignalValue *v) {
-    int addr = 0;
-    for (int i = 0; i < 13; i++) {
-        if (v[k_addr_idx[i]] == SIG_HIGH) addr |= (1 << i);
-    }
-    return addr;
-}
-
-/* Combinational read path: CE#/OE#/WE# gate whether the I/O bus is actively
-   driven at all, same tri-state convention SN74HC244N's buf_tristate uses
-   (CONFLICT propagates, anything not a confirmed read-enable releases the
-   bus rather than guessing). WE# must additionally read confirmed HIGH -
-   while a write is in progress (WE# LOW), the real chip's own output stage
-   is off regardless of OE#, so it doesn't fight whatever external device is
-   driving I/O with the byte being written. Shared by eval() and, after a
-   commit, clock_edge() too - see at28c64b_clock_edge's comment on why the
-   write path needs to re-drive the bus itself instead of waiting for next
-   frame's eval() to catch up. */
-static void at28c64b_drive_io(SignalValue *v, const unsigned char *mem) {
-    SignalValue ce = v[19];
-    SignalValue oe = v[21];
-    SignalValue we = v[26];
-
-    if (ce == SIG_CONFLICT || oe == SIG_CONFLICT || we == SIG_CONFLICT) {
-        for (int i = 0; i < 8; i++) v[k_io_idx[i]] = SIG_CONFLICT;
-        return;
-    }
-    if (mem == NULL || ce != SIG_LOW || oe != SIG_LOW || we != SIG_HIGH) {
-        for (int i = 0; i < 8; i++) v[k_io_idx[i]] = SIG_HIZ;
-        return;
-    }
-
-    unsigned char byte = mem[at28c64b_address(v)];
-    for (int i = 0; i < 8; i++) {
-        v[k_io_idx[i]] = (byte & (1 << i)) ? SIG_HIGH : SIG_LOW;
-    }
-}
-
-static void at28c64b_eval(SignalValue *v, int pin_count, unsigned char *state) {
-    (void)pin_count;
-    unsigned char *mem = at28c64b_mem_for(state);
-
-    SignalValue ce = v[19];
-    SignalValue we = v[26];
-
-    /* while a write is actually in progress (CE# low, WE# low), keep
-       snapshotting the externally-driven I/O bus into state[3] - this is the
-       byte clock_edge will commit on the next WE# rising edge. It can't just
-       re-read v[] fresh at that edge instead: by the time WE# reads HIGH,
-       eval() (this same function, called several times before clock_edge
-       runs - see sim.c) has already switched into actively driving the I/O
-       pins itself with the OLD stored byte via at28c64b_drive_io below -
-       clock_edge would end up capturing the chip's own read-back rather
-       than the real write data. Sampling continuously during the write
-       phase instead matches how real write timing works anyway (data must
-       be stable before WE# rises, not exactly at the instant it does). */
-    if (ce == SIG_LOW && we == SIG_LOW) {
-        unsigned char byte = 0;
-        for (int i = 0; i < 8; i++) {
-            if (v[k_io_idx[i]] == SIG_HIGH) byte |= (unsigned char)(1 << i);
-        }
-        state[3] = byte;
-    }
-
-    at28c64b_drive_io(v, mem);
-}
-
-/* Write path: real datasheet behavior is "address is latched by whichever of
-   CE#/WE# falls last, data by whichever rises first" - simplified here to
-   the overwhelmingly common wiring (CE# already low, WE# pulsed) and keyed
-   off WE#'s LOW-to-HIGH transition, same edge-detection pattern the 4040
-   counter uses for CLK. Address is read fresh from this frame's settled bus
-   (nothing else drives it, so it's stable); the data byte instead comes from
-   state[3], the last value eval() saw while the write was actually in
-   progress - see its comment above for why the live bus at this exact
-   instant isn't usable. The real chip's internal write cycle then takes up
-   to ~10ms during which it's busy (visible via DATA polling on I/O7) - not
-   modeled, same as every other analog/timing detail this simulator skips;
-   the write just takes effect on this edge.
-
-   Re-driving the I/O bus below (at28c64b_drive_io) right after committing
-   is what makes that instant: sim.c runs eval() several times BEFORE this
-   clock_edge ever runs (see sim_step), all with WE# already reading HIGH -
-   so for this entire frame, eval() has been actively driving the OLD
-   (pre-write) byte the whole time, and nothing re-runs eval() afterward
-   (sim_step's own final propagate pass just re-broadcasts whatever value is
-   already sitting on this pin). Without this, the old byte would render for
-   exactly one frame - both as a visible flash of stale data, and as a
-   transient Overwrite/Bus-Conflict diagnostic against anything still wired
-   to I/O with a different intended value - before eval() caught up to the
-   new byte on the frame after. */
-static void at28c64b_clock_edge(SignalValue *v, int pin_count, unsigned char *state) {
-    (void)pin_count;
-    unsigned char *mem = at28c64b_mem_for(state);
-
-    SignalValue ce = v[19];
-    SignalValue we = v[26];
-    SignalValue prev_we = (SignalValue)state[2];
-
-    if (mem != NULL && ce == SIG_LOW && prev_we == SIG_LOW && we == SIG_HIGH) {
-        mem[at28c64b_address(v)] = state[3];
-        at28c64b_drive_io(v, mem);
-    }
-
-    state[2] = (unsigned char)we;
 }
 
 static const IC_Def k_at28c64b_def = {
     .name = "AT28C64B-15PU",
     .pin_count = 28,
     .pins = k_at28c64b_pins,
-    .eval = at28c64b_eval,
-    .clock_edge = at28c64b_clock_edge,
 };
 
 void ic_at28c64b_register(void) {

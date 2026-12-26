@@ -36,9 +36,12 @@ tool.
 
 ## Features
 
-- **Live logic simulation** — signals propagate across nets every frame; bus
-  conflicts, overwritten drivers, floating pins, and fan-out overloads are
-  flagged automatically by an on-canvas diagnostics overlay.
+- **Realistic simulation** — every signal change takes as long as the ICs'
+  datasheets say, so glitches, races and missed setup times do in Isonic what
+  they would do on a board. See "Simulation" below.
+- **Live diagnostics** — timing errors, bus conflicts, overwritten drivers,
+  floating pins, and fan-out overloads are flagged automatically by an
+  on-canvas diagnostics overlay.
 - **Multi-layer routing** — organize wiring across any number of named,
   colored layers, connected with vias where they need to cross. Every layer
   named `GND` or `+5V` is a ground or power plane.
@@ -50,7 +53,8 @@ tool.
   its address/data/control pins, or filled from a text file.
 - **Custom ICs** — new chips are added by defining their pinout and behavior
   once (see `src/ics/`); they then show up in the parts menu like any
-  built-in part.
+  built-in part. Their delays go into `src/ic_timing.c`; without an entry
+  there, they get typical HC values.
 - **Annotations** — Section-Labeling draws a labeled, resizable, lockable
   rectangle to frame off part of a schematic; Text Label drops a single
   freestanding line of text — both purely organizational, with no effect on
@@ -173,6 +177,55 @@ the whole section.
 starts you typing it immediately the same way. Double-click any placed label
 to retype it. Neither tool draws anything electrical — both are purely for
 keeping your bearings in a large schematic.
+
+### Simulation
+
+Time passes in Isonic as it does in reality, but every signal change is
+calculated in picoseconds. Toggle an Input wire, and the change runs through the
+circuit with the delays of the ICs on its way. Two paths that take different
+times cause a glitch, and a latch that is open at that moment stores the wrong
+data, just as on a board.
+
+This is over long before you can see it, so whatever went wrong is marked at the
+IC and in the bottom row next to the other warnings. Red means that data was
+lost or may be wrong now, yellow that nothing was lost this time. Hover it for
+an explanation. A mark stays until the circuit is edited.
+
+| Mark | Meaning |
+| --- | --- |
+| Glitch | LE, CLK, CLR or WE had no valid level for a moment |
+| Short Pulse | LE, CLK, CLR or WE changed back too fast |
+| Setup Time | data was not stable long enough before LE closed or a write ended |
+| Hold Time | data changed too soon after LE closed |
+| Recovery Time | CLK came too soon after CLR |
+| Latch Overlap | two latches were open at once in passing, and data ran through both |
+| Latch Feedback | a latch got its own output back while still open |
+| Bus Overlap | two ICs drove a bus against each other for more than 50 ns |
+| Address Timing, Write Ignored | an EEPROM write that doesn't follow the datasheet |
+| Oscillation | a loop that never settles |
+
+What a real chip leaves to chance, such as the bit a latch stores when its data
+changes too late, is random here, too. Every IC also has its own speed, like
+parts out of a bag. Both stay the same for the same circuit, so an error can be
+repeated.
+
+What isn't from a datasheet:
+
+- Datasheets only give a typical and a maximum delay. ICs differ by up to 30 %
+  from the typical one here, but never exceed the maximum. Where only a maximum
+  is given (AT28C64B), they take 67 to 100 % of it.
+- A pulse shorter than 20 % of an output's delay is swallowed, one shorter than
+  50 % is a glitch without a valid level.
+- A few typical values are missing in the datasheets or given for another load.
+  They are marked as assumed in `src/ic_timing.c`.
+- Isonic has no resistors and capacitors, so a TLC555 without an outside signal
+  at TRIG or THRES takes half a second per phase.
+
+What isn't simulated: the board itself (trace length, crosstalk, ground bounce,
+missing decoupling capacitors), slow edges, and supply voltage or temperature.
+An Input wire toggled by hand also never comes close to the highest clock
+frequency of a circuit. No mark therefore doesn't mean that a board is guaranteed
+to work.
 
 ### Layers panel
 

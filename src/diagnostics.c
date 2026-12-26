@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "diagnostics.h"
+#include "sim.h"
 
 /* Matches the real 74HC-series fan-out spec quoted earlier in this project's
    history (10 LSTTL-equivalent loads) - not configurable per-IC since every
@@ -32,7 +33,7 @@ typedef struct {
        below which deliberately excludes tri-stated (SIG_HIZ) outputs. */
     int pin_total;
     /* driving PIN_OUTPUT pins (value != SIG_HIZ - a tri-stated output isn't
-       really driving anything right now, same rule sim.c's gather_drivers uses) */
+       really driving anything right now, same rule sim.c uses) */
     struct { int component_id, pin_index; } out_pins[NET_MAX_DRIVERS];
     int out_pin_count;
     int in_wire_count; /* WIRE_KIND_INPUT wires driving this net - always active drivers */
@@ -275,11 +276,27 @@ static void check_floating_pins(Circuit *circuit, DiagnosticSet *out) {
     }
 }
 
+/* What the simulation noticed. Only the pin is marked, not its wires: they
+   would lose their high/low color until the next edit. */
+static void add_timing_findings(DiagnosticSet *out) {
+    for (int i = 0; i < sim_finding_count() && out->count < DIAG_MAX; i++) {
+        const SimFinding *f = sim_finding(i);
+        Diagnostic *d = &out->items[out->count++];
+        memset(d, 0, sizeof(*d));
+        d->severity = f->is_error ? DIAG_ERROR : DIAG_WARNING;
+        d->category = DIAG_TIMING;
+        diag_add_pin(d, f->component_id, f->pin_index);
+        snprintf(d->summary, sizeof(d->summary), "%s", f->summary);
+        snprintf(d->detail, sizeof(d->detail), "%s", f->detail);
+    }
+}
+
 void diagnostics_compute(Circuit *circuit, DiagnosticSet *out) {
     out->count = 0;
     collect_nets(circuit);
 
     check_bus_conflict_and_overwrite(out);
+    add_timing_findings(out);
     check_fan_out(out);
     check_floating_pins(circuit, out);
 }

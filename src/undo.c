@@ -22,7 +22,7 @@ void undo_push(const Circuit *circuit) {
     if (g_current >= UNDO_MAX_STEPS) {
         /* full - drop the oldest snapshot rather than grow, same reasoning
            as every other fixed-size table in this codebase (diagnostics'
-           g_nets, sim.c's driver arrays, ...): a session realistically
+           g_nets, ...): a session realistically
            never approaches 100 structural edits deep in undo history. */
         memmove(&g_stack[0], &g_stack[1], sizeof(Circuit) * (UNDO_MAX_STEPS - 1));
         g_current = UNDO_MAX_STEPS - 1;

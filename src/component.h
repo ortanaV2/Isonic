@@ -11,12 +11,9 @@ typedef struct IC_Def IC_Def; /* forward declaration, defined in ic_registry.h *
    own. */
 #define MAX_PINS_PER_COMPONENT 28
 
-/* Scratch space for ICs with an IC_Def.clock_edge callback (see
-   ic_registry.h) to remember something across real simulation frames that
-   eval()'s "read back your own previous output" trick can't capture - e.g. a
-   counter's running count, and the clock level last seen (to detect an edge
-   at all). 4 bytes is enough for a 16-bit counter plus a level byte; bump if
-   a future sequential IC needs more. Zeroed for free by component_init_ic's
+/* What an IC remembers, e.g. a counter's count or the bits in a latch. sim.c
+   describes the layout for the ICs it models itself. 4 bytes is enough for 8
+   latched levels or a 16-bit counter; bump if a future IC needs more. Zeroed for free by component_init_ic's
    memset - no separate init needed. */
 #define IC_SEQ_STATE_BYTES 4
 
@@ -47,6 +44,9 @@ typedef struct {
        top-left) orientation - see component_pin_world_pos for the rotation
        math and app.h's place_rotation for how this gets set while placing. */
     int rotation;
+    /* Tells this IC apart from the others in the circuit, also after saving and
+       loading. sim.c derives from it how fast this particular part is. */
+    int unit;
     unsigned char seq_state[IC_SEQ_STATE_BYTES]; /* see IC_SEQ_STATE_BYTES above */
 } Component;
 

@@ -4,7 +4,7 @@
 #include "circuit.h"
 
 typedef enum { DIAG_WARNING, DIAG_ERROR } DiagSeverity;
-typedef enum { DIAG_BUS_CONFLICT, DIAG_OVERWRITE, DIAG_FLOATING_PIN, DIAG_FAN_OUT } DiagCategory;
+typedef enum { DIAG_BUS_CONFLICT, DIAG_OVERWRITE, DIAG_FLOATING_PIN, DIAG_FAN_OUT, DIAG_TIMING } DiagCategory;
 
 /* DIAG_MAX_WIRES/DIAG_MAX_PINS match diagnostics.c's own NET_MAX_WIRES/
    NET_MAX_LOADS (the largest of NET_MAX_DRIVERS/NET_MAX_LOADS a diagnostic

@@ -28,24 +28,14 @@ typedef struct IC_Def {
     const IC_PinDef *pins;        /* static array, length == pin_count, ordered by pin_number ascending starting at 1 */
     /* in-place eval: reads PIN_INPUT values, writes PIN_OUTPUT values.
        pin_values[i] corresponds to pin_number == i + 1. PIN_POWER entries are left untouched.
-       Called several times per real simulation frame (see SIM_ITERATIONS in
-       sim.c) so combinational signals can settle - never NULL. state is this
-       component instance's own persistent scratch (same buffer clock_edge
-       gets, see IC_SEQ_STATE_BYTES in component.h) - almost every IC ignores
-       it (purely combinational), but one that needs its own per-instance
-       identity even for a combinational read (e.g. AT28C64B, to know which
-       slot of its private memory pool is "this" chip) can use it. */
+       Called whenever an input changed, and as often as sim.c likes in
+       between, so the result may only depend on the levels. The outputs then
+       change after the delays in ic_timing.c. state is this component
+       instance's own memory (see IC_SEQ_STATE_BYTES in component.h) - almost
+       every IC ignores it. NULL for an IC with a model of its own in sim.c:
+       one that reacts to edges, keeps time or has datasheet requirements to
+       check needs to know when its inputs changed, not just their levels. */
     void (*eval)(SignalValue *pin_values, int pin_count, unsigned char *state);
-    /* Optional: called exactly once per real simulation frame (not once per
-       eval() settle iteration - see sim.c's tick_clocked_ics), after this
-       frame's combinational signals have settled, with this component
-       instance's own persistent state (see IC_SEQ_STATE_BYTES in
-       component.h). For ICs whose behavior depends on detecting a genuine
-       clock edge or otherwise needs to remember something eval() can't (a
-       counter must advance exactly once per real clock transition, not once
-       per settle iteration). Leave NULL for purely combinational ICs -
-       almost everything. */
-    void (*clock_edge)(SignalValue *pin_values, int pin_count, unsigned char *state);
 } IC_Def;
 
 #define IC_REGISTRY_MAX 64

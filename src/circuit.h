@@ -52,7 +52,7 @@ typedef struct {
 /* LAYER_ROLE_GND/POWER layers are modeled as a real continuous plane, not
    routed traces: every wire on such a layer is unioned into one net
    together regardless of position (see circuit_rebuild_nets), and forces
-   that net LOW/HIGH respectively (see sim.c's gather_drivers) - "tapping
+   that net LOW/HIGH respectively (see sim.c's rebuild) - "tapping
    in" anywhere on the layer is enough, no routed path between two taps is
    needed, same as a real ground/power pour. LAYER_ROLE_NORMAL layers
    behave like an ordinary routed copper layer (TOP-Signal/BOTTOM-Signal by
@@ -168,6 +168,10 @@ typedef struct {
     Layer layers[MAX_LAYERS];
     int layer_order[MAX_LAYERS];
     int layer_order_count;
+
+    /* A new number after every circuit_rebuild_nets, unique across all
+       Circuits. Tells sim.c when to take over the circuit again. */
+    unsigned topology_version;
 
     int pin_net[TOTAL_POINTS]; /* union-find parent array over pins + wire endpoints */
 
