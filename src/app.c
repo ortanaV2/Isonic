@@ -116,7 +116,7 @@ void app_init(App *app, int window_w, int window_h, float ui_scale, SDL_Window *
     circuit_init(&app->circuit);
     camera_init(&app->camera);
     taskbar_init(&app->taskbar);
-    taskbar_layout(&app->taskbar, window_w);
+    taskbar_layout(&app->taskbar, window_w, window_h);
     app->font = text_util_load_font(14, ui_scale);
     /* loaded much larger than its display size (see label_scale in render.c)
        so zoomed-in IC pin labels stay crisp instead of blurring from bitmap

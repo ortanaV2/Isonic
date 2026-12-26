@@ -51,10 +51,16 @@ typedef struct {
        -1 if none - see settings_panel_handle_key. */
     int capturing_action;
 
+    /* everything between the header and the Reset Default/Save buttons scrolls
+       if the window is too low for it, in pixels */
+    int scroll;
+    int content_h;
+
     /* geometry from the last render call, reused by the click handler - same
        pattern layer_panel.c/data_editor.c already use. */
     SDL_Rect modal_rect;
     SDL_Rect close_rect;
+    SDL_Rect body_rect; /* the scrolling part - what's outside of it is neither visible nor clickable */
     SDL_Rect theme_rects[THEME_COUNT];
     SDL_Rect autosave_field_rect;
     SDL_Rect corner_left_rect, corner_right_rect;
@@ -89,6 +95,10 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
    data_editor_covers_point/layer_panel_covers_point play for their own
    panels. */
 int settings_panel_covers_point(const SettingsPanel *sp, int x, int y);
+
+/* Scrolls the popup. Returns 1 if consumed, which is always the case while it's
+   open, 0 if it isn't open. */
+int settings_panel_handle_wheel(SettingsPanel *sp, int wheel_y);
 
 /* Handles a left click. MISS if the popup isn't open at all. Closing (X, or
    anywhere outside the modal body) sets sp->open = 0 and returns CONSUMED -

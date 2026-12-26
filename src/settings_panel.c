@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "scroll_area.h"
 #include "settings_panel.h"
 #include "taskbar.h" /* TASKBAR_HEIGHT */
 #include "text_util.h"
@@ -36,6 +37,7 @@
 #define CLOSE_X_THICKNESS 1.8f /* matches layer_panel.c/data_editor.c's own close-X stroke weight exactly */
 
 #define MODAL_W 460
+#define MODAL_MARGIN 8 /* to the taskbar and the window's edges */
 #define HEADER_H 28  /* == data_editor.c/layer_panel.c's own HEADER_H exactly */
 #define ROW_H 28
 #define ROW_PAD_X 8  /* == data_editor.c/layer_panel.c's own ROW_PAD_X exactly */
@@ -130,6 +132,7 @@ void settings_panel_init(SettingsPanel *sp, Settings *live) {
 
 void settings_panel_open(SettingsPanel *sp) {
     sp->open = 1;
+    sp->scroll = 0;
     sp->working = *sp->live; /* reseed from whatever's actually live - discards any never-saved edits from last time */
     sp->saved_shown = 0;
     sp->autosave_editing = 0;
@@ -165,19 +168,19 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
        layer_panel_render - built up from the rows actually drawn, rather
        than a hardcoded guess that could drift out of sync with the layout
        below. */
-    int content_h = HEADER_H + ROW_H * 7 + SECTION_GAP + ROW_H + ROW_H * KEYBIND_ACTION_COUNT + FOOTER_GAP + FOOTER_H + ROW_PAD_X;
+    sp->content_h = ROW_H * 7 + SECTION_GAP + ROW_H + ROW_H * KEYBIND_ACTION_COUNT;
+    int footer_h = FOOTER_GAP + FOOTER_H + ROW_PAD_X;
     int modal_w = MODAL_W;
+    int modal_h = HEADER_H + sp->content_h + footer_h;
+    int max_h = window_h - TASKBAR_HEIGHT - MODAL_MARGIN * 2;
+    if (modal_h > max_h) modal_h = max_h;
     int modal_x = (window_w - modal_w) / 2;
-    if (modal_x < 8) modal_x = 8;
-    int modal_y = (window_h - content_h) / 2;
-    if (modal_y < TASKBAR_HEIGHT + 8) {
-        /* stay below the taskbar while there's room, but in a low window
-           cover it rather than push Save off the bottom edge */
-        modal_y = window_h - content_h - 8;
-        if (modal_y > TASKBAR_HEIGHT + 8) modal_y = TASKBAR_HEIGHT + 8;
-        if (modal_y < 8) modal_y = 8;
-    }
-    sp->modal_rect = (SDL_Rect){ modal_x, modal_y, modal_w, content_h };
+    if (modal_x < MODAL_MARGIN) modal_x = MODAL_MARGIN;
+    int modal_y = (window_h - modal_h) / 2;
+    if (modal_y < TASKBAR_HEIGHT + MODAL_MARGIN) modal_y = TASKBAR_HEIGHT + MODAL_MARGIN;
+    sp->modal_rect = (SDL_Rect){ modal_x, modal_y, modal_w, modal_h };
+    sp->body_rect = (SDL_Rect){ modal_x, modal_y + HEADER_H, modal_w, modal_h - HEADER_H - footer_h };
+    sp->scroll = scroll_area_clamp(sp->scroll, sp->content_h, sp->body_rect.h);
 
     /* Dimming scrim over the whole window - the one thing that visually
        marks this as a true modal rather than another docked panel like
@@ -209,7 +212,9 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
                         sp->modal_rect.x + modal_w, sp->modal_rect.y + HEADER_H);
 
     int right_x = sp->modal_rect.x + modal_w - ROW_PAD_X;
-    int y = sp->modal_rect.y + HEADER_H;
+    int y = sp->body_rect.y - sp->scroll;
+    int body_hover_x = point_in(&sp->body_rect, hover_x, hover_y) ? hover_x : -1; /* nothing is at -1 */
+    SDL_RenderSetClipRect(renderer, &sp->body_rect);
 
     /* Autosave frequency */
     {
@@ -250,7 +255,7 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
             SDL_Rect *r = &sp->theme_rects[i];
             *r = (SDL_Rect){ right_x - (THEME_COUNT - i) * TOGGLE_W - (THEME_COUNT - 1 - i) * 4,
                              row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
-            draw_button(renderer, font, r, theme_name((ThemeId)i), sp->working.theme == i, point_in(r, hover_x, hover_y));
+            draw_button(renderer, font, r, theme_name((ThemeId)i), sp->working.theme == i, point_in(r, body_hover_x, hover_y));
         }
         y += ROW_H;
     }
@@ -263,8 +268,8 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
         }
         sp->corner_right_rect = (SDL_Rect){ right_x - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
         sp->corner_left_rect = (SDL_Rect){ sp->corner_right_rect.x - 4 - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
-        draw_button(renderer, font, &sp->corner_left_rect, "Left", sp->working.layer_panel_anchor_left, point_in(&sp->corner_left_rect, hover_x, hover_y));
-        draw_button(renderer, font, &sp->corner_right_rect, "Right", !sp->working.layer_panel_anchor_left, point_in(&sp->corner_right_rect, hover_x, hover_y));
+        draw_button(renderer, font, &sp->corner_left_rect, "Left", sp->working.layer_panel_anchor_left, point_in(&sp->corner_left_rect, body_hover_x, hover_y));
+        draw_button(renderer, font, &sp->corner_right_rect, "Right", !sp->working.layer_panel_anchor_left, point_in(&sp->corner_right_rect, body_hover_x, hover_y));
         y += ROW_H;
     }
 
@@ -276,8 +281,8 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
         }
         sp->diag_chips_off_rect = (SDL_Rect){ right_x - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
         sp->diag_chips_on_rect = (SDL_Rect){ sp->diag_chips_off_rect.x - 4 - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
-        draw_button(renderer, font, &sp->diag_chips_on_rect, "On", sp->working.diag_chips_enabled, point_in(&sp->diag_chips_on_rect, hover_x, hover_y));
-        draw_button(renderer, font, &sp->diag_chips_off_rect, "Off", !sp->working.diag_chips_enabled, point_in(&sp->diag_chips_off_rect, hover_x, hover_y));
+        draw_button(renderer, font, &sp->diag_chips_on_rect, "On", sp->working.diag_chips_enabled, point_in(&sp->diag_chips_on_rect, body_hover_x, hover_y));
+        draw_button(renderer, font, &sp->diag_chips_off_rect, "Off", !sp->working.diag_chips_enabled, point_in(&sp->diag_chips_off_rect, body_hover_x, hover_y));
         y += ROW_H;
     }
 
@@ -292,8 +297,8 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
         }
         sp->diag_hover_off_rect = (SDL_Rect){ right_x - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
         sp->diag_hover_on_rect = (SDL_Rect){ sp->diag_hover_off_rect.x - 4 - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
-        draw_button(renderer, font, &sp->diag_hover_on_rect, "On", sp->working.diag_hover_enabled, point_in(&sp->diag_hover_on_rect, hover_x, hover_y));
-        draw_button(renderer, font, &sp->diag_hover_off_rect, "Off", !sp->working.diag_hover_enabled, point_in(&sp->diag_hover_off_rect, hover_x, hover_y));
+        draw_button(renderer, font, &sp->diag_hover_on_rect, "On", sp->working.diag_hover_enabled, point_in(&sp->diag_hover_on_rect, body_hover_x, hover_y));
+        draw_button(renderer, font, &sp->diag_hover_off_rect, "Off", !sp->working.diag_hover_enabled, point_in(&sp->diag_hover_off_rect, body_hover_x, hover_y));
         y += ROW_H;
     }
 
@@ -308,8 +313,8 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
         }
         sp->wire_drag_detach_rect = (SDL_Rect){ right_x - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
         sp->wire_drag_stay_rect = (SDL_Rect){ sp->wire_drag_detach_rect.x - 4 - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
-        draw_button(renderer, font, &sp->wire_drag_stay_rect, "Stay", !sp->working.wire_drag_detach, point_in(&sp->wire_drag_stay_rect, hover_x, hover_y));
-        draw_button(renderer, font, &sp->wire_drag_detach_rect, "Detach", sp->working.wire_drag_detach, point_in(&sp->wire_drag_detach_rect, hover_x, hover_y));
+        draw_button(renderer, font, &sp->wire_drag_stay_rect, "Stay", !sp->working.wire_drag_detach, point_in(&sp->wire_drag_stay_rect, body_hover_x, hover_y));
+        draw_button(renderer, font, &sp->wire_drag_detach_rect, "Detach", sp->working.wire_drag_detach, point_in(&sp->wire_drag_detach_rect, body_hover_x, hover_y));
         y += ROW_H;
     }
 
@@ -323,8 +328,8 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
         }
         sp->drag_select_touch_rect = (SDL_Rect){ right_x - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
         sp->drag_select_entire_rect = (SDL_Rect){ sp->drag_select_touch_rect.x - 4 - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
-        draw_button(renderer, font, &sp->drag_select_entire_rect, "Entire", !sp->working.drag_select_touch, point_in(&sp->drag_select_entire_rect, hover_x, hover_y));
-        draw_button(renderer, font, &sp->drag_select_touch_rect, "Touch", sp->working.drag_select_touch, point_in(&sp->drag_select_touch_rect, hover_x, hover_y));
+        draw_button(renderer, font, &sp->drag_select_entire_rect, "Entire", !sp->working.drag_select_touch, point_in(&sp->drag_select_entire_rect, body_hover_x, hover_y));
+        draw_button(renderer, font, &sp->drag_select_touch_rect, "Touch", sp->working.drag_select_touch, point_in(&sp->drag_select_touch_rect, body_hover_x, hover_y));
         y += ROW_H;
     }
 
@@ -344,7 +349,7 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
         SDL_Rect box = { right_x - KEY_BOX_W, row.y + (ROW_H - BTN_H) / 2, KEY_BOX_W, BTN_H };
         sp->keybind_box_rects[i] = box;
         int capturing = (sp->capturing_action == i);
-        SDL_Color box_bg = capturing ? CAPTURING_COLOR : (point_in(&box, hover_x, hover_y) ? BUTTON_BG_HOVER : BUTTON_BG);
+        SDL_Color box_bg = capturing ? CAPTURING_COLOR : (point_in(&box, body_hover_x, hover_y) ? BUTTON_BG_HOVER : BUTTON_BG);
         SDL_SetRenderDrawColor(renderer, box_bg.r, box_bg.g, box_bg.b, 255);
         SDL_RenderFillRect(renderer, &box);
         SDL_SetRenderDrawColor(renderer, BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, 255);
@@ -359,6 +364,14 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
         y += ROW_H;
     }
 
+    SDL_RenderSetClipRect(renderer, NULL);
+    scroll_area_draw_bar(renderer, &sp->body_rect, sp->content_h, sp->scroll);
+
+    y = sp->body_rect.y + sp->body_rect.h;
+    if (sp->content_h > sp->body_rect.h) {
+        SDL_SetRenderDrawColor(renderer, BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, 255);
+        SDL_RenderDrawLine(renderer, sp->modal_rect.x, y, sp->modal_rect.x + modal_w, y);
+    }
     y += FOOTER_GAP;
     int save_w = button_w_for_label(font, "Saved"); /* the wider of its two labels, so it never changes size */
     int reset_w = button_w_for_label(font, "Reset Default");
@@ -387,10 +400,17 @@ int settings_panel_covers_point(const SettingsPanel *sp, int x, int y) {
     return sp->open; /* fully modal - covers the whole window while open */
 }
 
+int settings_panel_handle_wheel(SettingsPanel *sp, int wheel_y) {
+    if (!sp->open) return 0;
+    sp->scroll = scroll_area_clamp(sp->scroll - wheel_y * SCROLL_AREA_WHEEL_STEP, sp->content_h, sp->body_rect.h);
+    return 1;
+}
+
 SettingsPanelClickResult settings_panel_handle_click(SettingsPanel *sp, int x, int y) {
     if (!sp->open) return SETTINGS_PANEL_CLICK_MISS;
+    int body_x = point_in(&sp->body_rect, x, y) ? x : -1; /* for whatever scrolls, nothing is at -1 */
 
-    if (sp->autosave_editing && !point_in(&sp->autosave_field_rect, x, y)) {
+    if (sp->autosave_editing && !point_in(&sp->autosave_field_rect, body_x, y)) {
         /* deliberately not swallowed - the click goes on to do whatever it
            landed on, so typing a number and clicking Save takes one click */
         commit_autosave_field(sp);
@@ -414,7 +434,7 @@ SettingsPanelClickResult settings_panel_handle_click(SettingsPanel *sp, int x, i
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
 
-    if (point_in(&sp->autosave_field_rect, x, y)) {
+    if (point_in(&sp->autosave_field_rect, body_x, y)) {
         sp->autosave_editing = 1;
         snprintf(sp->autosave_edit_buf, sizeof(sp->autosave_edit_buf), "%d", sp->working.autosave_minutes);
         sp->autosave_edit_len = (int)strlen(sp->autosave_edit_buf);
@@ -422,53 +442,53 @@ SettingsPanelClickResult settings_panel_handle_click(SettingsPanel *sp, int x, i
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
     for (int i = 0; i < THEME_COUNT; i++) {
-        if (point_in(&sp->theme_rects[i], x, y)) {
+        if (point_in(&sp->theme_rects[i], body_x, y)) {
             sp->working.theme = i;
             return SETTINGS_PANEL_CLICK_CONSUMED;
         }
     }
-    if (point_in(&sp->corner_left_rect, x, y)) {
+    if (point_in(&sp->corner_left_rect, body_x, y)) {
         sp->working.layer_panel_anchor_left = 1;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
-    if (point_in(&sp->corner_right_rect, x, y)) {
+    if (point_in(&sp->corner_right_rect, body_x, y)) {
         sp->working.layer_panel_anchor_left = 0;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
-    if (point_in(&sp->diag_chips_on_rect, x, y)) {
+    if (point_in(&sp->diag_chips_on_rect, body_x, y)) {
         sp->working.diag_chips_enabled = 1;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
-    if (point_in(&sp->diag_chips_off_rect, x, y)) {
+    if (point_in(&sp->diag_chips_off_rect, body_x, y)) {
         sp->working.diag_chips_enabled = 0;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
-    if (point_in(&sp->diag_hover_on_rect, x, y)) {
+    if (point_in(&sp->diag_hover_on_rect, body_x, y)) {
         sp->working.diag_hover_enabled = 1;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
-    if (point_in(&sp->diag_hover_off_rect, x, y)) {
+    if (point_in(&sp->diag_hover_off_rect, body_x, y)) {
         sp->working.diag_hover_enabled = 0;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
-    if (point_in(&sp->wire_drag_stay_rect, x, y)) {
+    if (point_in(&sp->wire_drag_stay_rect, body_x, y)) {
         sp->working.wire_drag_detach = 0;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
-    if (point_in(&sp->wire_drag_detach_rect, x, y)) {
+    if (point_in(&sp->wire_drag_detach_rect, body_x, y)) {
         sp->working.wire_drag_detach = 1;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
-    if (point_in(&sp->drag_select_entire_rect, x, y)) {
+    if (point_in(&sp->drag_select_entire_rect, body_x, y)) {
         sp->working.drag_select_touch = 0;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
-    if (point_in(&sp->drag_select_touch_rect, x, y)) {
+    if (point_in(&sp->drag_select_touch_rect, body_x, y)) {
         sp->working.drag_select_touch = 1;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
     for (int i = 0; i < KEYBIND_ACTION_COUNT; i++) {
-        if (point_in(&sp->keybind_box_rects[i], x, y)) {
+        if (point_in(&sp->keybind_box_rects[i], body_x, y)) {
             sp->capturing_action = i;
             return SETTINGS_PANEL_CLICK_CONSUMED;
         }

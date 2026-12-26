@@ -3,6 +3,7 @@
 #include <string.h>
 #include "taskbar.h"
 #include "ic_registry.h"
+#include "scroll_area.h"
 #include "text_util.h"
 #include "theme.h"
 
@@ -91,6 +92,7 @@ static const MenuItem k_menu_items[] = {
 #define MENU_ROW_H 26
 #define MENU_ROW_INDENT 16
 #define MENU_PANEL_W 300
+#define MENU_WINDOW_MARGIN 4 /* the Components dropdown ends this far above the window's bottom edge */
 /* Narrower than the Components dropdown - a flat 6-item action list doesn't
    need the extra width that panel's longer IC labels do. */
 #define FILE_MENU_PANEL_W 200
@@ -399,8 +401,9 @@ void taskbar_init(Taskbar *tb) {
     }
     for (int i = 0; i < MENU_MAX_ITEMS; i++) tb->item_textures[i] = NULL;
     tb->menu_open = 0;
+    tb->menu_scroll = 0;
     ic_card_close(&tb->ic_card);
-    taskbar_layout(tb, 800);
+    taskbar_layout(tb, 800, 600);
 }
 
 void taskbar_shutdown(Taskbar *tb) {
@@ -518,12 +521,40 @@ static int layout_file_menu_rows(const Taskbar *tb, SDL_Rect *out_rows, int max_
     return n;
 }
 
+/* Height of all the Components dropdown's rows, including those scrolled out of
+   view. */
+static int menu_content_h(const Taskbar *tb) {
+    int rows = MENU_CAT_COUNT;
+    for (int i = 0; i < MENU_ITEM_COUNT; i++) {
+        if (tb->category_expanded[k_menu_items[i].category]) rows++;
+    }
+    return rows * MENU_ROW_H;
+}
+
+/* The visible part of the Components dropdown. */
+static SDL_Rect menu_view(const Taskbar *tb) {
+    int h = menu_content_h(tb);
+    if (h > tb->menu_max_h) h = tb->menu_max_h;
+    return (SDL_Rect){ tb->button_rects[TOOL_PLACE_IC].x, TASKBAR_HEIGHT, MENU_PANEL_W, h };
+}
+
+static void scroll_menu_to(Taskbar *tb, int scroll) {
+    tb->menu_scroll = scroll_area_clamp(scroll, menu_content_h(tb), tb->menu_max_h);
+}
+
+static int point_in(const SDL_Rect *r, int x, int y) {
+    return x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h;
+}
+
 /* The four icon tools (Select/Wire/Input/Output) are icon-only buttons now -
    their label only shows up as a hover tooltip (see taskbar_render), so the
    button itself doesn't need to be sized to fit the text. Components has no
    icon and stays a normal always-visible text button. */
-void taskbar_layout(Taskbar *tb, int window_w) {
+void taskbar_layout(Taskbar *tb, int window_w, int window_h) {
     (void)window_w;
+    tb->menu_max_h = window_h - TASKBAR_HEIGHT - MENU_WINDOW_MARGIN;
+    scroll_menu_to(tb, tb->menu_scroll);
+    ic_card_close(&tb->ic_card); /* the row it belongs to may have moved */
     int icon_btn_w = BUTTON_PADDING_X + ICON_BOX + BUTTON_PADDING_X;
     int btn_h = TASKBAR_HEIGHT - BUTTON_MARGIN * 2;
 
@@ -578,15 +609,15 @@ typedef struct {
     SDL_Rect rect;
 } MenuRow;
 
-/* Computes the dropdown's currently visible rows (every category header,
-   plus a category's items when it's expanded) top-to-bottom, anchored just
-   below the Components trigger button - shared by rendering, click
-   hit-testing and taskbar_covers_point so none of them can ever disagree
-   about where a row actually is. */
+/* Computes the dropdown's rows (every category header, plus a category's items
+   when it's expanded) top-to-bottom, anchored just below the Components
+   trigger button and moved up by menu_scroll, so some can be outside menu_view
+   - shared by rendering, click hit-testing and taskbar_covers_point so none of
+   them can ever disagree about where a row actually is. */
 static int layout_menu_rows(const Taskbar *tb, MenuRow *out_rows, int max_rows) {
     int n = 0;
     int x = tb->button_rects[TOOL_PLACE_IC].x;
-    int y = TASKBAR_HEIGHT;
+    int y = TASKBAR_HEIGHT - tb->menu_scroll;
     for (int cat = 0; cat < MENU_CAT_COUNT; cat++) {
         if (n >= max_rows) break;
         out_rows[n].is_category = 1;
@@ -748,7 +779,7 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
     int n = layout_menu_rows(tb, rows, MENU_MAX_ROWS);
     if (n == 0) return;
 
-    SDL_Rect panel = { rows[0].rect.x, rows[0].rect.y, MENU_PANEL_W, rows[n - 1].rect.y + rows[n - 1].rect.h - rows[0].rect.y };
+    SDL_Rect panel = menu_view(tb);
     set_draw_color(renderer, theme_current()->panel_bg, 245);
     SDL_RenderFillRect(renderer, &panel);
     set_draw_color(renderer, theme_current()->panel_border, 255);
@@ -756,10 +787,11 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
 
     const IC_Def *hovered_ic = NULL;
     int hovered_row_y = 0;
+    int hover_in_panel = point_in(&panel, hover_x, hover_y);
+    SDL_RenderSetClipRect(renderer, &panel);
     for (int i = 0; i < n; i++) {
         const MenuRow *row = &rows[i];
-        int hovered = (hover_x >= row->rect.x && hover_x < row->rect.x + row->rect.w &&
-                       hover_y >= row->rect.y && hover_y < row->rect.y + row->rect.h);
+        int hovered = hover_in_panel && point_in(&row->rect, hover_x, hover_y);
         SDL_Texture *label;
         int label_x;
         if (row->is_category) {
@@ -772,7 +804,7 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
             const MenuItem *item = &k_menu_items[row->item_index];
             if (hovered) {
                 hovered_ic = ic_registry_get(item->ic_name);
-                hovered_row_y = row->rect.y;
+                hovered_row_y = row->rect.y > panel.y ? row->rect.y : panel.y;
             }
             int selected = (active_ic_name != NULL && strcmp(item->ic_name, active_ic_name) == 0);
             if (selected) {
@@ -791,6 +823,9 @@ void taskbar_render_dropdowns(SDL_Renderer *renderer, TTF_Font *font, Taskbar *t
             SDL_RenderCopy(renderer, label, NULL, &dst);
         }
     }
+
+    SDL_RenderSetClipRect(renderer, NULL);
+    scroll_area_draw_bar(renderer, &panel, menu_content_h(tb), tb->menu_scroll);
 
     ic_card_update(&tb->ic_card, hovered_ic, hovered_row_y, hover_x, hover_y);
     ic_card_render(renderer, font, &tb->ic_card, &panel, window_w, window_h, hover_x, hover_y);
@@ -846,13 +881,14 @@ TaskbarClickKind taskbar_handle_click(Taskbar *tb, int x, int y, Tool *out_tool,
         }
         if (ic_card_covers_point(&tb->ic_card, x, y)) return TASKBAR_CLICK_CONSUMED;
 
+        SDL_Rect view = menu_view(tb);
         MenuRow rows[MENU_MAX_ROWS];
-        int n = layout_menu_rows(tb, rows, MENU_MAX_ROWS);
+        int n = point_in(&view, x, y) ? layout_menu_rows(tb, rows, MENU_MAX_ROWS) : 0;
         for (int i = 0; i < n; i++) {
-            const SDL_Rect *r = &rows[i].rect;
-            if (x >= r->x && x < r->x + r->w && y >= r->y && y < r->y + r->h) {
+            if (point_in(&rows[i].rect, x, y)) {
                 if (rows[i].is_category) {
                     tb->category_expanded[rows[i].category] = !tb->category_expanded[rows[i].category];
+                    scroll_menu_to(tb, tb->menu_scroll); /* folding one can leave less to scroll */
                     ic_card_close(&tb->ic_card); /* its row may have moved */
                     return TASKBAR_CLICK_CONSUMED;
                 }
@@ -865,6 +901,17 @@ TaskbarClickKind taskbar_handle_click(Taskbar *tb, int x, int y, Tool *out_tool,
     }
 
     return TASKBAR_CLICK_NONE;
+}
+
+int taskbar_handle_wheel(Taskbar *tb, int x, int y, int wheel_y) {
+    if (!tb->menu_open) return 0;
+    if (ic_card_covers_point(&tb->ic_card, x, y)) return 1;
+    SDL_Rect view = menu_view(tb);
+    if (!point_in(&view, x, y)) return 0;
+    int before = tb->menu_scroll;
+    scroll_menu_to(tb, before - wheel_y * SCROLL_AREA_WHEEL_STEP);
+    if (tb->menu_scroll != before) ic_card_close(&tb->ic_card);
+    return 1;
 }
 
 int taskbar_covers_point(const Taskbar *tb, int x, int y) {
@@ -883,13 +930,6 @@ int taskbar_covers_point(const Taskbar *tb, int x, int y) {
     if (!tb->menu_open) return 0;
     if (ic_card_covers_point(&tb->ic_card, x, y)) return 1;
 
-    MenuRow rows[MENU_MAX_ROWS];
-    int n = layout_menu_rows(tb, rows, MENU_MAX_ROWS);
-    if (n == 0) return 0;
-    /* the panel is a solid rectangle covering every row, not just the ones
-       directly under the cursor - a click in its background between rows
-       should still be swallowed rather than fall through to the circuit */
-    int x0 = rows[0].rect.x, y0 = rows[0].rect.y, x1 = x0 + MENU_PANEL_W;
-    int y1 = rows[n - 1].rect.y + rows[n - 1].rect.h;
-    return x >= x0 && x < x1 && y >= y0 && y < y1;
+    SDL_Rect view = menu_view(tb);
+    return point_in(&view, x, y);
 }

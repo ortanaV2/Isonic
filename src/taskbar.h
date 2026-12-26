@@ -95,6 +95,8 @@ typedef struct {
     SDL_Texture *item_textures[MENU_MAX_ITEMS];
 
     int menu_open;
+    int menu_scroll;     /* how far the Components dropdown is scrolled down, in pixels */
+    int menu_max_h;      /* room for it below the taskbar, from taskbar_layout */
     int category_expanded[MENU_CAT_COUNT];
     IC_Card ic_card; /* info on the hovered IC, next to the Components dropdown */
 } Taskbar;
@@ -111,7 +113,7 @@ typedef enum {
 
 void taskbar_init(Taskbar *tb);
 /* Recomputes button rects; call whenever the window is resized. */
-void taskbar_layout(Taskbar *tb, int window_w);
+void taskbar_layout(Taskbar *tb, int window_w, int window_h);
 /* Shifts button_rects[TOOL_SECTION..TOOL_TEXT_LABEL] to start manage_data_w
    (0 if Manage Data isn't showing this frame) past Components, so that group
    never overlaps the Manage Data button - call every frame, before
@@ -151,6 +153,11 @@ void taskbar_shutdown(Taskbar *tb);
    case), same as any dropdown menu dismissing on a click elsewhere. */
 TaskbarClickKind taskbar_handle_click(Taskbar *tb, int x, int y, Tool *out_tool, const char **out_ic_name,
                                        FileMenuItem *out_file_item);
+
+/* Scrolls the Components dropdown if (x,y) is over it. Returns 1 if consumed
+   (also if there is nothing to scroll), in which case the caller should not
+   zoom the canvas. */
+int taskbar_handle_wheel(Taskbar *tb, int x, int y, int wheel_y);
 
 /* True if (x,y) falls anywhere within the taskbar strip or (if open) the
    dropdown panel including its info card - used to swallow right/middle clicks there instead of

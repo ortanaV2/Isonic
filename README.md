@@ -95,7 +95,8 @@ independent of any schematic file.
   end it only adds
 - **Right click** — delete whatever's under the cursor
 - **Middle mouse drag** — pan the camera
-- **Mouse wheel** — zoom (centered on the cursor)
+- **Mouse wheel** — zoom (centered on the cursor), or scroll the Components menu,
+  the Settings popup or the Manage Data panel
 - **Mouse back/forward buttons** — undo/redo
 - **W** — switch to the Wire tool
 - **F** — switch to the Via tool

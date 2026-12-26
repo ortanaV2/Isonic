@@ -2189,14 +2189,15 @@ void app_handle_event(App *app, const SDL_Event *event) {
                    window_w/window_h expects logical pixels instead. */
                 app->window_w = (int)lroundf(event->window.data1 / app->ui_scale);
                 app->window_h = (int)lroundf(event->window.data2 / app->ui_scale);
-                taskbar_layout(&app->taskbar, app->window_w);
+                taskbar_layout(&app->taskbar, app->window_w, app->window_h);
             }
             break;
 
         case SDL_MOUSEWHEEL: {
             int mx, my;
             app_get_mouse_state(app, &mx, &my);
-            if (settings_panel_covers_point(&app->settings_panel, mx, my)) break;
+            if (settings_panel_handle_wheel(&app->settings_panel, event->wheel.y)) break;
+            if (taskbar_handle_wheel(&app->taskbar, mx, my, event->wheel.y)) break;
             if (!data_editor_handle_wheel(&app->data_editor, mx, my, event->wheel.y)) {
                 camera_zoom_at(&app->camera, mx, my, event->wheel.y);
             }
