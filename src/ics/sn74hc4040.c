@@ -21,7 +21,7 @@ static const IC_PinDef k_sn74hc4040_pins[16] = {
     { .pin_number = 7, .name = "Q2", .direction = PIN_OUTPUT },
     { .pin_number = 8, .name = "GND", .direction = PIN_POWER },
     { .pin_number = 9, .name = "Q1", .direction = PIN_OUTPUT },
-    { .pin_number = 10, .name = "CLK", .direction = PIN_INPUT },  /* counts on the HIGH-to-LOW (falling) transition */
+    { .pin_number = 10, .name = "CLK", .direction = PIN_INPUT, .is_clock = 1 },  /* counts on the HIGH-to-LOW (falling) transition */
     { .pin_number = 11, .name = "CLR", .direction = PIN_INPUT },  /* asynchronous clear, active high */
     { .pin_number = 12, .name = "Q9", .direction = PIN_OUTPUT },
     { .pin_number = 13, .name = "Q8", .direction = PIN_OUTPUT },

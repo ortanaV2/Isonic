@@ -4,7 +4,8 @@
 typedef enum {
     PIN_INPUT,
     PIN_OUTPUT,
-    PIN_POWER
+    PIN_POWER,
+    PIN_BIDIR /* input or output, depending on other pins (see SN74HCT245N) */
 } PinDirection;
 
 typedef enum {

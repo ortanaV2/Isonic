@@ -6,9 +6,9 @@
 /* Undo/redo for circuit STRUCTURE only (placing/moving/deleting components
    and wires) - not simulation actions like toggling an Input wire's H/L or
    a sequential IC's running state (a counter's count, a timer's phase, an
-   EEPROM's memory-pool slot), and not AT28C64B Manage Data byte edits (that
+   memory IC's pool slot), and not Manage Data byte edits (that
    memory lives in its own pool outside Circuit entirely, see
-   ics/at28c64b.c). Matches how most schematic/circuit tools draw the line
+   ic_memory.c). Matches how most schematic/circuit tools draw the line
    between "editing" and "using" a circuit: undoing past the point where you
    flipped a switch or watched a counter tick shouldn't un-flip/un-tick it,
    only structural edits are steps in this history. undo_undo/undo_redo

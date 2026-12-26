@@ -13,6 +13,12 @@ static const IC_Timing k_timing[] = {
         .cin = 3, /* TI SN74HC00 */
     },
     {
+        .ic_name = "CD74HC00E", .model = TIMED_GATE,
+        .arcs = { { ANY_PIN, ANY_PIN, { 7, 23 }, { 0, 0 }, { 0, 0 } } },
+        .cin = 3, /* TI CD74HC00 */
+        /* assumed: typical delay is only given for 15 pF at 5 V, input capacitance only as a maximum */
+    },
+    {
         .ic_name = "SN74HC02N", .model = TIMED_GATE,
         .arcs = { { ANY_PIN, ANY_PIN, { 9, 23 }, { 0, 0 }, { 0, 0 } } },
         .cin = 3, /* TI SN74HC02 */
@@ -39,6 +45,11 @@ static const IC_Timing k_timing[] = {
         /* assumed: typical delay is only given for 15 pF at 5 V */
     },
     {
+        .ic_name = "SN74HCT04N", .model = TIMED_GATE,
+        .arcs = { { ANY_PIN, ANY_PIN, { 14, 25 }, { 0, 0 }, { 0, 0 } } },
+        .cin = 3, /* TI SN74HCT04 */
+    },
+    {
         .ic_name = "SN74HC540N", .model = TIMED_GATE,
         .arcs = {
             { PIN_BIT(1) | PIN_BIT(19), ANY_PIN, { 15, 38 }, { 15, 38 }, { 18, 38 } },
@@ -55,6 +66,16 @@ static const IC_Timing k_timing[] = {
         },
         .select_pins = PIN_BIT(1) | PIN_BIT(19),
         .cin = 3, .cout = 10, /* TI SN74HC244 */
+    },
+    {
+        .ic_name = "SN74HCT245N", .model = TIMED_GATE,
+        .arcs = {
+            { PIN_BIT(1) | PIN_BIT(19), ANY_PIN, { 25, 58 }, { 25, 58 }, { 26, 50 } },
+            { ANY_PIN & ~(PIN_BIT(1) | PIN_BIT(19)), ANY_PIN, { 16, 28 }, { 0, 0 }, { 0, 0 } },
+        },
+        .select_pins = PIN_BIT(1) | PIN_BIT(19),
+        .cin = 3, .cout = 10, /* TI SN74HCT245 */
+        /* assumed: DIR takes as long as OE, the datasheet only has OE. The same goes for the capacitance of A and B */
     },
     {
         .ic_name = "SN74HC151N", .model = TIMED_GATE,
@@ -133,10 +154,27 @@ static const IC_Timing k_timing[] = {
         /* assumed: the delay from one stage to the next is taken from the CD74HC4040, its typical value is estimated */
     },
     {
+        /* CLK to RCO, CLK to Q, ENT to RCO */
+        .ic_name = "SN74HC163N", .model = TIMED_SYNC_COUNTER,
+        .arcs = {
+            { PIN_BIT(2), PIN_BIT(15), { 24, 54 }, { 0, 0 }, { 0, 0 } },
+            { PIN_BIT(2), PIN_BIT(11) | PIN_BIT(12) | PIN_BIT(13) | PIN_BIT(14), { 25, 51 }, { 0, 0 }, { 0, 0 } },
+            { PIN_BIT(10), PIN_BIT(15), { 17, 49 }, { 0, 0 }, { 0, 0 } },
+        },
+        .setup = 38, .clear_setup = 40, .load_setup = 34, .enable_setup = 43, .width = 20, /* hold: 0 */
+        .cin = 3, /* TI SN74HC163 */
+    },
+    {
         .ic_name = "TLC555", .model = TIMED_TIMER,
         .arcs = { { ANY_PIN, ANY_PIN, { 200, 400 }, { 200, 400 }, { 200, 400 } } },
         .cin = 3, /* TI TLC555 */
         /* assumed: the whole delay. The period without an RC network is TIMER_HALF_PERIOD in sim.c */
+    },
+    {
+        .ic_name = "LMC555CN", .model = TIMED_TIMER,
+        .arcs = { { ANY_PIN, ANY_PIN, { 150, 300 }, { 150, 300 }, { 150, 300 } } },
+        .cin = 3, /* TI LMC555 */
+        /* assumed: the maximum, and that everything takes as long as TRIG to OUT. For the period see TLC555 */
     },
     {
         /* first arc: address, then CE, then OE (disable: tDF) */
@@ -149,6 +187,18 @@ static const IC_Timing k_timing[] = {
         .setup = 50, .width = 100, .address_setup = 10, .address_hold = 50, .write_cycle_ms = 10,
         .cin = 4, .cout = 8, /* Microchip AT28C64B-15 */
         /* assumed: nothing, but there are no typical times, see timing_pick_ns */
+    },
+    {
+        /* first arc: address (tAA), then CE (tACE, disable: tCHZ), then OE (tOE, disable: tOHZ/tWHZ) */
+        .ic_name = "AS6C62256-55PCN", .model = TIMED_RAM,
+        .arcs = {
+            { ANY_PIN, ANY_PIN, { 0, 55 }, { 0, 0 }, { 0, 0 } },
+            { PIN_BIT(20), ANY_PIN, { 0, 55 }, { 0, 55 }, { 0, 20 } },
+            { PIN_BIT(22), ANY_PIN, { 0, 30 }, { 0, 30 }, { 0, 20 } },
+        },
+        .setup = 25, .width = 45, .write_valid = 50, .output_hold = 10, /* address setup, all holds: 0 */
+        .cin = 6, .cout = 8, /* Alliance AS6C62256-55 */
+        /* assumed: after a write the data is back as fast as after OE. No typical times, see timing_pick_ns */
     },
 };
 

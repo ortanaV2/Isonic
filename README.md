@@ -48,7 +48,7 @@ tool.
 - **Self-tidying wires** — straight wires on the same layer that touch or
   overlap merge into one. A connection point only stays where three or more
   connections, a via, or an IC pin need it.
-- **EEPROM programming** — an AT28C64B's memory can be viewed and edited
+- **Memory editing** — the contents of an EEPROM or RAM can be viewed and edited
   directly, byte by byte, through a "Manage Data" panel, without wiring up
   its address/data/control pins, or filled from a text file.
 - **Custom ICs** — new chips are added by defining their pinout and behavior
@@ -123,17 +123,19 @@ Wire, Via, Input, Output). The **Components** button opens a categorized,
 fold-up parts menu — click a category to expand it, then click a part to
 start placing it:
 
-- **Logic Gates** — AND (SN74HC08N), OR (SN74HC32N), NOT (SN74HC540N),
-  NAND (SN74HC00N), NOR (SN74HC02N), XOR (SN74HC86N)
+- **Logic Gates** — AND (SN74HC08N), OR (SN74HC32N), NOT (SN74HCT04N,
+  SN74HC540N), NAND (CD74HC00E), NOR (SN74HC02N), XOR (SN74HC86N)
 - **Multiplexers** — 8:1 MUX (SN74HC151N), Dual 4:1 MUX (SN74HC153N)
-- **Demultiplexers** — 1:8 DEMUX (CD74HCT238E), Dual 1:4 DEMUX (CD4555BE)
-- **Buffers** — Tri-State Buffer (SN74HC244N)
+- **Demultiplexers** — 1:8 DEMUX (CD74HCT238E)
+- **Buffers** — Tri-State Buffer (SN74HC244N), Bus Transceiver (SN74HCT245N)
 - **Latches** — D-Latch (TC74HC373APF)
-- **Counters** — 12-Bit Binary Counter (SN74HC4040N)
-- **Timers** — Timer (TLC555)
-- **Memory** — EEPROM (AT28C64B-15PU)
+- **Counters** — 12-Bit Binary Counter (SN74HC4040N), 4-Bit Loadable Counter
+  (SN74HC163N)
+- **Timers** — Timer (LMC555CN)
+- **Memory** — EEPROM (AT28C64B-15PU), RAM (AS6C62256-55PCN)
 - **Arithmetic** — 4-Bit Adder (CD74HC283E)
-- **Obsolete** — NOT (CD74HC04E, superseded by SN74HC540N above)
+- **Obsolete** — parts replaced by one above, for existing schematics: NOT
+  (CD74HC04E), NAND (SN74HC00N), Dual 1:4 DEMUX (CD4555BE), Timer (TLC555)
 
 ### Taskbar
 
@@ -149,8 +151,9 @@ start placing it:
 - **Section-Labeling / Text Label** — a separate group to the right of
   Components, for framing and annotating a schematic rather than building
   it; see "Annotations" below
-- **Manage Data** — appears when a single AT28C64B is selected; opens a panel
-  to view/edit its memory contents directly. **Import** loads a `.txt`
+- **Manage Data** — appears when a single EEPROM or RAM is selected; opens a panel
+  to view/edit its memory contents directly. A RAM forgets them when the file is
+  closed. **Import** loads a `.txt`
   file with one byte per line as 8 binary digits (MSB first), starting
   at address 0; blank lines are skipped, and addresses past the end of the
   file keep their contents:
@@ -195,13 +198,14 @@ an explanation. A mark stays until the circuit is edited.
 | --- | --- |
 | Glitch | LE, CLK, CLR or WE had no valid level for a moment |
 | Short Pulse | LE, CLK, CLR or WE changed back too fast |
-| Setup Time | data was not stable long enough before LE closed or a write ended |
+| Setup Time | an input was not stable long enough before LE closed, CLK rose or a write ended |
 | Hold Time | data changed too soon after LE closed |
 | Recovery Time | CLK came too soon after CLR |
 | Latch Overlap | two latches were open at once in passing, and data ran through both |
 | Latch Feedback | a latch got its own output back while still open |
 | Bus Overlap | two ICs drove a bus against each other for more than 50 ns |
-| Address Timing, Write Ignored | an EEPROM write that doesn't follow the datasheet |
+| Address Timing, Write Ignored | an EEPROM or RAM write that doesn't follow the datasheet |
+| RCO as Clock | RCO of a counter is wired to a clock input, where its brief pulses can count |
 | Oscillation | a loop that never settles |
 
 What a real chip leaves to chance, such as the bit a latch stores when its data
@@ -209,19 +213,24 @@ changes too late, is random here, too. Every IC also has its own speed, like
 parts out of a bag. Both stay the same for the same circuit, so an error can be
 repeated.
 
+Latches, counters and RAMs wake up with random contents, different every time.
+Placing one and opening a file count as switching the supply on, editing the
+circuit doesn't. A circuit that has to start in a certain state needs a reset.
+
 What isn't from a datasheet:
 
 - Datasheets only give a typical and a maximum delay. ICs differ by up to 30 %
   from the typical one here, but never exceed the maximum. Where only a maximum
-  is given (AT28C64B), they take 67 to 100 % of it.
+  is given (AT28C64B, AS6C62256), they take 67 to 100 % of it.
 - A pulse shorter than 20 % of an output's delay is swallowed, one shorter than
   50 % is a glitch without a valid level.
 - A few typical values are missing in the datasheets or given for another load.
   They are marked as assumed in `src/ic_timing.c`.
-- Isonic has no resistors and capacitors, so a TLC555 without an outside signal
+- Isonic has no resistors and capacitors, so a 555 timer without an outside signal
   at TRIG or THRES takes half a second per phase.
 
-What isn't simulated: the board itself (trace length, crosstalk, ground bounce,
+What isn't simulated: the pulses at RCO while a counter's outputs change, voltage
+levels (HC and HCT inputs behave the same), the board itself (trace length, crosstalk, ground bounce,
 missing decoupling capacitors), slow edges, and supply voltage or temperature.
 An Input wire toggled by hand also never comes close to the highest clock
 frequency of a circuit. No mark therefore doesn't mean that a board is guaranteed

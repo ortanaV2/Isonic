@@ -20,7 +20,20 @@ typedef struct {
        it unconnected is correct here, not a mistake, since nothing in the
        simulation ever reads it. */
     int decorative;
+    /* for the check in diagnostics.c, 0 for every other pin: */
+    int is_clock;    /* clock input of a counter */
+    int not_a_clock; /* an output that can pulse between two clock edges (RCO) */
 } IC_PinDef;
+
+#define IC_MEMORY_MAX_ADDRESS_BITS 15
+
+/* What a memory IC holds, see ic_memory.h. */
+typedef struct {
+    int size;         /* bytes, 1 << address_bits */
+    int address_bits;
+    int address_pins[IC_MEMORY_MAX_ADDRESS_BITS]; /* pin numbers of A0, A1, ... */
+    int is_ram;       /* starts with random contents instead of erased */
+} IC_MemoryDef;
 
 typedef struct IC_Def {
     const char *name;             /* unique registry key, e.g. "SN74HC08N" */
@@ -34,8 +47,11 @@ typedef struct IC_Def {
        instance's own memory (see IC_SEQ_STATE_BYTES in component.h) - almost
        every IC ignores it. NULL for an IC with a model of its own in sim.c:
        one that reacts to edges, keeps time or has datasheet requirements to
-       check needs to know when its inputs changed, not just their levels. */
+       check needs to know when its inputs changed, not just their levels.
+       A PIN_BIDIR entry holds the level of its net and is overwritten with what
+       the pin drives, SIG_HIZ while it is an input. */
     void (*eval)(SignalValue *pin_values, int pin_count, unsigned char *state);
+    const IC_MemoryDef *memory; /* NULL unless this is a memory IC */
 } IC_Def;
 
 #define IC_REGISTRY_MAX 64

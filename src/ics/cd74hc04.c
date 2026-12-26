@@ -49,6 +49,16 @@ static const IC_Def k_cd74hc04_def = {
     .eval = cd74hc04_eval,
 };
 
+/* Same pinout and function, but with TTL-compatible inputs, and other timing
+   (see ic_timing.c). Isonic only knows logic levels, not voltages. */
+static const IC_Def k_sn74hct04_def = {
+    .name = "SN74HCT04N",
+    .pin_count = 14,
+    .pins = k_cd74hc04_pins,
+    .eval = cd74hc04_eval,
+};
+
 void ic_cd74hc04_register(void) {
     ic_registry_register(&k_cd74hc04_def);
+    ic_registry_register(&k_sn74hct04_def);
 }

@@ -45,6 +45,14 @@ static const IC_Def k_tlc555_def = {
     .pins = k_tlc555_pins,
 };
 
+/* Same pinout and function, only the timing differs (see ic_timing.c). */
+static const IC_Def k_lmc555_def = {
+    .name = "LMC555CN",
+    .pin_count = 8,
+    .pins = k_tlc555_pins,
+};
+
 void ic_tlc555_register(void) {
     ic_registry_register(&k_tlc555_def);
+    ic_registry_register(&k_lmc555_def);
 }

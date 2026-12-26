@@ -6,12 +6,12 @@
 #include "circuit.h"
 #include "taskbar.h"
 
-/* "Manage Data" panel: lets the user directly view/edit an AT28C64B's
-   memory content (address -> byte) without wiring up address/data/control
+/* "Manage Data" panel: lets the user directly view/edit a memory IC's
+   content (address -> byte) without wiring up address/data/control
    pins in the circuit at all - a much faster way to seed ROM content than
    toggling Input wires one bit at a time through the pins. Only offered
-   when the circuit's current selection is exactly one component and it's an
-   AT28C64B-15PU (see data_editor_eligible) - same "singular, unambiguous
+   when the circuit's current selection is exactly one component and it's a
+   memory IC (see data_editor_eligible) - same "singular, unambiguous
    target" rule Ctrl+C copy already uses for its own component lookup. */
 typedef struct {
     int open;
@@ -55,9 +55,9 @@ typedef enum {
     DATA_EDITOR_CLICK_IMPORT    /* Import button - caller picks a file and loads it into de->editing */
 } DataEditorClickResult;
 
-/* The circuit's sole current selection, if (and only if) it's an
-   AT28C64B-15PU - NULL otherwise (nothing selected, more than one thing
-   selected, a wire selected, or a component selected that isn't this IC). */
+/* The circuit's sole current selection, if (and only if) it's a
+   memory IC - NULL otherwise (nothing selected, more than one thing
+   selected, a wire selected, or a component selected that isn't one). */
 Component *data_editor_eligible(Circuit *circuit);
 
 /* Width the Manage Data button would have if shown this frame (0 if

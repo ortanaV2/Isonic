@@ -46,6 +46,15 @@ static const IC_Def k_sn74hc00_def = {
     .eval = sn74hc00_eval,
 };
 
+/* Same pinout and function, only the timing differs (see ic_timing.c). */
+static const IC_Def k_cd74hc00_def = {
+    .name = "CD74HC00E",
+    .pin_count = 14,
+    .pins = k_sn74hc00_pins,
+    .eval = sn74hc00_eval,
+};
+
 void ic_sn74hc00_register(void) {
     ic_registry_register(&k_sn74hc00_def);
+    ic_registry_register(&k_cd74hc00_def);
 }

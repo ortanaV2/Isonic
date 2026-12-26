@@ -32,7 +32,15 @@ typedef struct {
 
 /* How sim.c evaluates the part. TIMED_GATE calls IC_Def.eval, the others have
    a model of their own in sim.c. */
-typedef enum { TIMED_GATE, TIMED_LATCH, TIMED_COUNTER, TIMED_TIMER, TIMED_EEPROM } TimedModel;
+typedef enum {
+    TIMED_GATE,
+    TIMED_LATCH,
+    TIMED_COUNTER,      /* asynchronous, counts on the falling edge */
+    TIMED_SYNC_COUNTER, /* loadable, everything happens on the rising edge */
+    TIMED_TIMER,
+    TIMED_EEPROM,
+    TIMED_RAM
+} TimedModel;
 
 typedef struct {
     const char *ic_name;
@@ -45,12 +53,15 @@ typedef struct {
     unsigned select_pins;
 
     /* Requirements, ns. 0 = none. */
-    float setup, hold;                 /* latch: D around the falling LE edge; EEPROM: data before the end of a write */
+    float setup, hold;                 /* latch: D around the falling LE edge; EEPROM, RAM: data before the end of a write; sync. counter: A..D before CLK */
     float width;                       /* shortest pulse: LE, CLK (high and low), WE */
     float clear_width;                 /* counter: CLR */
     float clear_recovery;              /* counter: CLR low before the next CLK edge */
     float address_setup, address_hold; /* EEPROM: around the start of a write */
     float write_cycle_ms;              /* EEPROM: busy after a write */
+    float write_valid;                 /* RAM: address and CE before the end of a write */
+    float output_hold;                 /* RAM: old data stays this long after an address change */
+    float clear_setup, load_setup, enable_setup; /* sync. counter: CLR, LOAD, ENP/ENT before CLK */
 
     float cin, cout; /* pF per input / per tri-state output */
 } IC_Timing;

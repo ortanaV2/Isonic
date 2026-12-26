@@ -4,7 +4,8 @@
 #include <string.h>
 #include <math.h>
 #include "circuit.h"
-#include "ics/at28c64b.h"
+#include "ic_memory.h"
+#include "sim.h"
 
 typedef struct {
     int x, y;
@@ -385,10 +386,11 @@ int circuit_add_ic(Circuit *circuit, int grid_x, int grid_y, const IC_Def *def) 
     c->in_use = 1;
     component_init_ic(c, grid_x, grid_y, def);
     c->unit = unit;
-    /* claim an EEPROM's memory now rather than on its first sim step, so the
+    /* claim a memory IC's slot now rather than on its first sim step, so the
        undo snapshot taken right after placing already knows its slot -
        otherwise undoing a later delete would bring back an empty chip */
-    ic_at28c64b_memory(c);
+    ic_memory(c);
+    sim_power_up(c);
     if (idx + 1 > circuit->component_high_water) circuit->component_high_water = idx + 1;
     return idx;
 }

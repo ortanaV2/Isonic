@@ -116,10 +116,10 @@ typedef struct {
     const IC_Def *ic_def;
     int dx, dy;
     int rotation;
-    /* the chip's memory as it was when copied (AT28C64B_SIZE bytes, heap
+    /* the chip's memory as it was when copied (ic_memory_size bytes, heap
        allocated, freed by clipboard_clear) - NULL for anything that isn't an
        EEPROM. Every pasted copy gets its own duplicate of this. */
-    unsigned char *eeprom_data;
+    unsigned char *memory_data;
 } ClipboardComponent;
 
 typedef struct {

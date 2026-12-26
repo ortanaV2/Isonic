@@ -1,7 +1,7 @@
 #include <math.h>
 #include <stdio.h>
 #include "data_editor.h"
-#include "ics/at28c64b.h"
+#include "ic_memory.h"
 #include "text_util.h"
 #include "theme.h"
 
@@ -67,7 +67,8 @@ void data_editor_init(DataEditor *de) {
    offset. */
 static SDL_Rect thumb_rect_for(const DataEditor *de, int max_scroll) {
     int track_h = de->scrollbar_rect.h;
-    int thumb_h = (AT28C64B_SIZE > 0) ? (int)((long)de->visible_rows * track_h / AT28C64B_SIZE) : track_h;
+    int size = ic_memory_size(de->editing);
+    int thumb_h = size > 0 ? (int)((long)de->visible_rows * track_h / size) : track_h;
     if (thumb_h < SCROLLBAR_MIN_THUMB_H) thumb_h = SCROLLBAR_MIN_THUMB_H;
     if (thumb_h > track_h) thumb_h = track_h;
     int travel = track_h - thumb_h;
@@ -104,7 +105,7 @@ Component *data_editor_eligible(Circuit *circuit) {
     if (comp_count != 1 || wire_count != 0) return NULL;
 
     Component *c = &circuit->components[comp_idx];
-    return ic_at28c64b_is(c) ? c : NULL;
+    return ic_memory_size(c) > 0 ? c : NULL;
 }
 
 static int point_in(const SDL_Rect *r, int x, int y) {
@@ -170,10 +171,10 @@ void data_editor_render(SDL_Renderer *renderer, TTF_Font *font, DataEditor *de, 
         };
 
         int btn_hovered = point_in(&de->button_rect, hover_x, hover_y);
-        /* only blue for the EEPROM the panel is actually bound to right now
+        /* only blue for the IC the panel is actually bound to right now
            - eligible alone isn't enough, since the panel stays open/bound to
            whatever it was opened for even after a different (also eligible)
-           EEPROM gets selected on the canvas, see data_editor.h */
+           one gets selected on the canvas, see data_editor.h */
         int is_active = de->open && de->editing == eligible;
         SDL_Color btn_col = is_active ? BUTTON_COLOR_ACTIVE : (btn_hovered ? BUTTON_COLOR_HOVER : BUTTON_COLOR);
         SDL_SetRenderDrawColor(renderer, btn_col.r, btn_col.g, btn_col.b, 255);
@@ -260,7 +261,7 @@ void data_editor_render(SDL_Renderer *renderer, TTF_Font *font, DataEditor *de, 
     };
     de->visible_rows = de->body_rect.h / de->row_h;
 
-    int max_scroll = AT28C64B_SIZE - de->visible_rows;
+    int max_scroll = ic_memory_size(de->editing) - de->visible_rows;
     if (max_scroll < 0) max_scroll = 0;
     if (de->scroll_row > max_scroll) de->scroll_row = max_scroll;
     if (de->scroll_row < 0) de->scroll_row = 0;
@@ -278,16 +279,16 @@ void data_editor_render(SDL_Renderer *renderer, TTF_Font *font, DataEditor *de, 
     SDL_SetRenderDrawColor(renderer, thumb_col.r, thumb_col.g, thumb_col.b, 255);
     SDL_RenderFillRect(renderer, &de->thumb_rect);
 
-    unsigned char *mem = ic_at28c64b_memory(de->editing);
-    int cur_addr = (mem != NULL) ? ic_at28c64b_current_address(de->editing) : -1;
+    unsigned char *mem = ic_memory(de->editing);
+    int cur_addr = (mem != NULL) ? ic_memory_current_address(de->editing) : -1;
 
     for (int row = 0; mem != NULL && row < de->visible_rows; row++) {
         int addr = de->scroll_row + row;
-        if (addr >= AT28C64B_SIZE) break;
+        if (addr >= ic_memory_size(de->editing)) break;
         int ry = de->body_rect.y + row * de->row_h;
 
         if (addr == cur_addr) {
-            /* the byte currently sitting on A0..A12 - same shade as "+ Add
+            /* the byte currently on the address pins - same shade as "+ Add
                Layer"'s idle background (layer_panel.c's BUTTON_BG), lighter
                than the panel itself so it reads as a highlight without
                fighting the bit-box/hover colors drawn on top of it below.
@@ -304,7 +305,7 @@ void data_editor_render(SDL_Renderer *renderer, TTF_Font *font, DataEditor *de, 
         if (font != NULL) {
             /* buffers sized well above GCC's own worst-case estimate for a
                plain %d/%X (based on int's full range, not addr's actual
-               0..AT28C64B_SIZE-1 span) - same fix as diagnostics.c's
+               0..size-1 span) - same fix as diagnostics.c's
                earlier -Wformat-truncation, see its own comment there */
             char dec[16], hexs[16];
             snprintf(dec, sizeof(dec), "%d", addr);
@@ -349,11 +350,11 @@ int data_editor_covers_point(const DataEditor *de, int x, int y) {
 DataEditorClickResult data_editor_handle_click(DataEditor *de, Component *eligible, int x, int y) {
     if (eligible != NULL && point_in(&de->button_rect, x, y)) {
         if (de->open && de->editing == eligible) {
-            /* clicking the button for the EEPROM already open closes it */
+            /* clicking the button for the IC already open closes it */
             de->open = 0;
             de->editing = NULL;
         } else {
-            /* closed, or open for a different EEPROM - open/switch straight
+            /* closed, or open for a different IC - open/switch straight
                to this one instead of toggling closed, so picking a
                different chip's button just replaces the panel's content */
             if (de->editing != eligible) de->scroll_row = 0;
@@ -376,7 +377,7 @@ DataEditorClickResult data_editor_handle_click(DataEditor *de, Component *eligib
            the cursor) and start a drag, so a click that's slightly off the
            thumb doesn't feel like it did nothing - same "click track to
            jump, then keep dragging" behavior most scrollbars use. */
-        int max_scroll = AT28C64B_SIZE - de->visible_rows;
+        int max_scroll = ic_memory_size(de->editing) - de->visible_rows;
         if (max_scroll < 0) max_scroll = 0;
         de->scroll_row = scroll_row_for_thumb_y(de, y - de->thumb_rect.h / 2, max_scroll);
         de->dragging_scrollbar = 1;
@@ -386,7 +387,7 @@ DataEditorClickResult data_editor_handle_click(DataEditor *de, Component *eligib
 
     int row = (y - de->body_rect.y) / de->row_h;
     int addr = de->scroll_row + row;
-    if (addr < 0 || addr >= AT28C64B_SIZE) return DATA_EDITOR_CLICK_CONSUMED;
+    if (addr < 0 || addr >= ic_memory_size(de->editing)) return DATA_EDITOR_CLICK_CONSUMED;
 
     int rel_x = x - de->col_bits_x;
     if (rel_x < 0) return DATA_EDITOR_CLICK_CONSUMED;
@@ -394,7 +395,7 @@ DataEditorClickResult data_editor_handle_click(DataEditor *de, Component *eligib
     if (bit < 0 || bit >= 8) return DATA_EDITOR_CLICK_CONSUMED;
     if (rel_x - bit * (BIT_W + BIT_GAP) >= BIT_W) return DATA_EDITOR_CLICK_CONSUMED; /* clicked the gap between boxes */
 
-    unsigned char *mem = ic_at28c64b_memory(de->editing);
+    unsigned char *mem = ic_memory(de->editing);
     if (mem == NULL) return DATA_EDITOR_CLICK_CONSUMED;
     int bit_index = 7 - bit;
     mem[addr] ^= (unsigned char)(1 << bit_index);
@@ -406,7 +407,7 @@ int data_editor_handle_wheel(DataEditor *de, int x, int y, int wheel_y) {
 
     de->scroll_row -= wheel_y * SCROLL_STEP;
     if (de->scroll_row < 0) de->scroll_row = 0;
-    int max_scroll = AT28C64B_SIZE - de->visible_rows;
+    int max_scroll = ic_memory_size(de->editing) - de->visible_rows;
     if (max_scroll < 0) max_scroll = 0;
     if (de->scroll_row > max_scroll) de->scroll_row = max_scroll;
     return 1;
@@ -414,7 +415,7 @@ int data_editor_handle_wheel(DataEditor *de, int x, int y, int wheel_y) {
 
 void data_editor_handle_motion(DataEditor *de, int y) {
     if (!de->dragging_scrollbar) return;
-    int max_scroll = AT28C64B_SIZE - de->visible_rows;
+    int max_scroll = ic_memory_size(de->editing) - de->visible_rows;
     if (max_scroll < 0) max_scroll = 0;
     de->scroll_row = scroll_row_for_thumb_y(de, y - de->thumb_rect.h / 2, max_scroll);
 }

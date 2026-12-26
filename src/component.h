@@ -5,16 +5,16 @@
 
 typedef struct IC_Def IC_Def; /* forward declaration, defined in ic_registry.h */
 
-/* 28 to fit the widest DIP package currently modeled (AT28C64B-15PU, a
-   28-pin EEPROM) - every array/loop bound elsewhere derives from this macro
+/* 28 to fit the widest DIP package currently modeled (AT28C64B-15PU and
+   AS6C62256-55PCN) - every array/loop bound elsewhere derives from this macro
    rather than hardcoding a pin count, so raising it is sufficient on its
    own. */
 #define MAX_PINS_PER_COMPONENT 28
 
 /* What an IC remembers, e.g. a counter's count or the bits in a latch. sim.c
    describes the layout for the ICs it models itself. 4 bytes is enough for 8
-   latched levels or a 16-bit counter; bump if a future IC needs more. Zeroed for free by component_init_ic's
-   memset - no separate init needed. */
+   latched levels or a 16-bit counter; bump if a future IC needs more. Zeroed by component_init_ic, then set to
+   its random power-up state by circuit_add_ic. */
 #define IC_SEQ_STATE_BYTES 4
 
 /* Input/Output are no longer components - they're just wires with a WIRE_KIND_INPUT/
@@ -53,6 +53,11 @@ typedef struct {
 /* Initializes an already-allocated component slot for the given IC, at
    rotation 0 - see circuit_add_ic for setting a placed instance's rotation. */
 void component_init_ic(Component *c, int grid_x, int grid_y, const IC_Def *def);
+
+/* What storage cells happen to fall into when the supply is switched on. Unlike
+   the coin flips in sim.c it is different every time: a circuit that needs a
+   certain state at the start has to bring it about itself. */
+unsigned char power_up_random_byte(void);
 
 /* Absolute grid position of a pin (component origin + local offset, rotated
    by c->rotation quarter-turns - see the .c file). */

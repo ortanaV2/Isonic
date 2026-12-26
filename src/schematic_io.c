@@ -5,7 +5,8 @@
 #include "kv_parser.h"
 #include "ic_registry.h"
 #include "platform_win32.h"
-#include "ics/at28c64b.h"
+#include "ic_memory.h"
+#include "sim.h"
 
 static const char *layer_role_name(LayerRole role) {
     switch (role) {
@@ -93,20 +94,22 @@ static int write_schematic(FILE *f, const Circuit *circuit, const Camera *camera
                  c->ic_def->name, c->grid_x, c->grid_y, c->rotation, c->unit, seq_hex, pinval_hex);
         kv_write_line(f, line);
 
-        if (ic_at28c64b_is(c)) {
-            /* ic_at28c64b_memory wants a non-const Component* since it may
-               lazily claim a slot on first touch (see at28c64b.c) - a
-               harmless bookkeeping side effect, not a change to anything
-               being saved, so casting the constness away here is safe. */
-            unsigned char *mem = ic_at28c64b_memory((Component *)c);
+        /* a RAM's contents are gone without power, see sim_power_up */
+        int memory_size = ic_memory_size(c);
+        if (memory_size > 0 && !c->ic_def->memory->is_ram) {
+            /* ic_memory wants a non-const Component* since it may lazily claim
+               a slot on first touch (see ic_memory.c) - a harmless bookkeeping
+               side effect, not a change to anything being saved, so casting
+               the constness away here is safe. */
+            unsigned char *mem = ic_memory((Component *)c);
             int programmed = 0;
-            for (int b = 0; mem != NULL && b < AT28C64B_SIZE; b++) {
+            for (int b = 0; mem != NULL && b < memory_size; b++) {
                 if (mem[b] != 0xFF) { programmed = 1; break; }
             }
             if (programmed) {
-                char *hex = (char *)malloc((size_t)AT28C64B_SIZE * 2 + 1);
+                char *hex = (char *)malloc((size_t)memory_size * 2 + 1);
                 if (hex == NULL) return 0;
-                kv_hex_encode(mem, AT28C64B_SIZE, hex);
+                kv_hex_encode(mem, (size_t)memory_size, hex);
                 fputs("eeprom_data ", f);
                 fputs(hex, f);
                 fputc('\n', f);
@@ -329,12 +332,12 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path, char *not
                 Component *c = &circuit->components[id];
                 c->rotation = rot & 3;
                 if (unit > 0) c->unit = unit;
-                if (ic_at28c64b_is(c)) {
+                if (ic_memory_size(c) > 0) {
                     /* bytes 0-1 are the memory slot this process just claimed
                        for the chip in circuit_add_ic - the ones in the file
                        belonged to whichever process saved it */
                     memcpy(c->seq_state + 2, seq + 2, IC_SEQ_STATE_BYTES - 2);
-                } else {
+                } else if (!sim_power_up(c)) { /* opening a file switches the supply on */
                     memcpy(c->seq_state, seq, IC_SEQ_STATE_BYTES);
                 }
                 /* restores whatever each pin last resolved to (see the
@@ -355,10 +358,8 @@ int schematic_load(Circuit *circuit, Camera *camera, const char *path, char *not
             while (*hex == ' ' || *hex == '\t') hex++;
             if (last_component_id >= 0) {
                 Component *c = &circuit->components[last_component_id];
-                if (ic_at28c64b_is(c)) {
-                    unsigned char *mem = ic_at28c64b_memory(c);
-                    if (mem != NULL) kv_hex_decode(hex, mem, AT28C64B_SIZE);
-                }
+                unsigned char *mem = ic_memory(c);
+                if (mem != NULL) kv_hex_decode(hex, mem, (size_t)ic_memory_size(c));
             }
 
         } else if (strcmp(keyword, "wire") == 0) {

@@ -1,4 +1,6 @@
+#include <stdint.h>
 #include <string.h>
+#include <time.h>
 #include "component.h"
 #include "ic_registry.h"
 
@@ -6,6 +8,15 @@ static void clear_component(Component *c) {
     int in_use = c->in_use;
     memset(c, 0, sizeof(Component));
     c->in_use = in_use;
+}
+
+unsigned char power_up_random_byte(void) {
+    static uint32_t x = 0; /* xorshift, which never gets back to 0 */
+    if (x == 0) x = ((uint32_t)time(NULL) * 0x9e3779b9u ^ (uint32_t)clock()) | 1u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return (unsigned char)(x >> 24);
 }
 
 void component_init_ic(Component *c, int grid_x, int grid_y, const IC_Def *def) {

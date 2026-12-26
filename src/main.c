@@ -10,6 +10,7 @@
 #endif
 #include "app.h"
 #include "ic_registry.h"
+#include "ics/as6c62256.h"
 #include "ics/at28c64b.h"
 #include "ics/cd4555.h"
 #include "ics/cd74hc04.h"
@@ -20,8 +21,10 @@
 #include "ics/sn74hc08.h"
 #include "ics/sn74hc32.h"
 #include "ics/sn74hc86.h"
+#include "ics/sn74hct245.h"
 #include "ics/sn74hc151.h"
 #include "ics/sn74hc153.h"
+#include "ics/sn74hc163.h"
 #include "ics/sn74hc244.h"
 #include "ics/sn74hc4040.h"
 #include "ics/sn74hc540.h"
@@ -268,6 +271,7 @@ int main(int argc, char **argv) {
     set_window_icon(window);
 #endif
 
+    ic_as6c62256_register();
     ic_at28c64b_register();
     ic_cd4555_register();
     ic_cd74hc04_register();
@@ -280,9 +284,11 @@ int main(int argc, char **argv) {
     ic_sn74hc86_register();
     ic_sn74hc151_register();
     ic_sn74hc153_register();
+    ic_sn74hc163_register();
     ic_sn74hc244_register();
     ic_sn74hc4040_register();
     ic_sn74hc540_register();
+    ic_sn74hct245_register();
     ic_tc74hc373_register();
     ic_tlc555_register();
 

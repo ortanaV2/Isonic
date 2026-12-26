@@ -7,7 +7,7 @@
 #include "platform_win32.h"
 #include "schematic_io.h"
 #include "eeprom_import.h"
-#include "ics/at28c64b.h"
+#include "ic_memory.h"
 
 static void resync_singular_selection_ids(App *app);
 static void cancel_drag_for_circuit_swap(App *app);
@@ -337,19 +337,20 @@ static int resolve_import_layer(App *app, const Circuit *src, int layer_map[MAX_
     return found;
 }
 
-/* Snapshots c's memory into the clipboard entry if it's an EEPROM. */
-static void clipboard_store_eeprom(ClipboardComponent *cc, Component *c) {
-    cc->eeprom_data = NULL;
-    const unsigned char *mem = ic_at28c64b_memory(c);
-    if (mem == NULL) return;
-    cc->eeprom_data = malloc(AT28C64B_SIZE);
-    if (cc->eeprom_data != NULL) memcpy(cc->eeprom_data, mem, AT28C64B_SIZE);
+/* Snapshots c's memory into the clipboard entry if it has any. A RAM's isn't
+   copied, the new one starts like any other one just placed. */
+static void clipboard_store_memory(ClipboardComponent *cc, Component *c) {
+    cc->memory_data = NULL;
+    const unsigned char *mem = ic_memory(c);
+    if (mem == NULL || c->ic_def->memory->is_ram) return;
+    cc->memory_data = malloc((size_t)ic_memory_size(c));
+    if (cc->memory_data != NULL) memcpy(cc->memory_data, mem, (size_t)ic_memory_size(c));
 }
 
 /* Fills a just-pasted component's own memory from that snapshot. */
-static void clipboard_apply_eeprom(const ClipboardComponent *cc, Component *c) {
-    unsigned char *mem = ic_at28c64b_memory(c);
-    if (mem != NULL && cc->eeprom_data != NULL) memcpy(mem, cc->eeprom_data, AT28C64B_SIZE);
+static void clipboard_apply_memory(const ClipboardComponent *cc, Component *c) {
+    unsigned char *mem = ic_memory(c);
+    if (mem != NULL && cc->memory_data != NULL) memcpy(mem, cc->memory_data, (size_t)ic_memory_size(c));
 }
 
 /* File > Import Schematic - loads another .isonic file's full contents
@@ -394,10 +395,10 @@ static void import_schematic(App *app, const char *path) {
         cc->dx = c->grid_x;
         cc->dy = c->grid_y;
         cc->rotation = c->rotation;
-        clipboard_store_eeprom(cc, c);
+        clipboard_store_memory(cc, c);
     }
-    /* the clipboard has its own copy of the EEPROM contents now */
-    for (int i = 0; i < src.component_high_water; i++) ic_at28c64b_release(&src.components[i]);
+    /* the clipboard has its own copy of the memory contents now */
+    for (int i = 0; i < src.component_high_water; i++) ic_memory_release(&src.components[i]);
     for (int i = 0; i < src.wire_high_water && app->clipboard_wire_count < CLIPBOARD_MAX_WIRES; i++) {
         const Wire *w = &src.wires[i];
         if (!w->in_use) continue;
@@ -593,15 +594,15 @@ static int handle_layer_panel_click(App *app, int mx, int my, int double_click) 
     return result != LAYER_PANEL_CLICK_MISS;
 }
 
-/* Manage Data's Import button: overwrites the open EEPROM's bytes from
+/* Manage Data's Import button: overwrites the open IC's bytes from
    address 0 up with a text file's (see eeprom_import.h). */
-static void import_eeprom_data(App *app) {
-    unsigned char *mem = ic_at28c64b_memory(app->data_editor.editing);
+static void import_memory_data(App *app) {
+    unsigned char *mem = ic_memory(app->data_editor.editing);
     char path[ISONIC_PATH_MAX];
     if (mem == NULL || !platform_open_data_file_dialog(app->window, path, sizeof(path))) return;
 
     char error[256];
-    if (eeprom_import_file(path, mem, AT28C64B_SIZE, error, sizeof(error)) < 0) {
+    if (eeprom_import_file(path, mem, ic_memory_size(app->data_editor.editing), error, sizeof(error)) < 0) {
         platform_show_error(app->window, error);
         return;
     }
@@ -616,7 +617,7 @@ static int handle_data_editor_click(App *app, int mx, int my) {
     DataEditorClickResult result =
         data_editor_handle_click(&app->data_editor, data_editor_eligible(&app->circuit), mx, my);
     if (result == DATA_EDITOR_CLICK_CHANGED) app->dirty = 1;
-    if (result == DATA_EDITOR_CLICK_IMPORT) import_eeprom_data(app);
+    if (result == DATA_EDITOR_CLICK_IMPORT) import_memory_data(app);
     return result != DATA_EDITOR_CLICK_MISS;
 }
 
@@ -1612,7 +1613,7 @@ static void copy_selection(App *app) {
         cc->dx = c->grid_x;
         cc->dy = c->grid_y;
         cc->rotation = c->rotation;
-        clipboard_store_eeprom(cc, c);
+        clipboard_store_memory(cc, c);
     }
     for (int i = 0; i < app->circuit.wire_high_water && app->clipboard_wire_count < CLIPBOARD_MAX_WIRES; i++) {
         Wire *w = &app->circuit.wires[i];
@@ -1760,7 +1761,7 @@ static void commit_paste(App *app, int gx, int gy) {
         if (id >= 0) {
             app->circuit.components[id].rotation = cc->rotation;
             app->circuit.components[id].selected = 1;
-            clipboard_apply_eeprom(cc, &app->circuit.components[id]);
+            clipboard_apply_memory(cc, &app->circuit.components[id]);
         }
     }
     for (int i = 0; i < app->clipboard_wire_count; i++) {
@@ -1842,7 +1843,7 @@ static void handle_left_click(App *app, int mx, int my, int gx, int gy, float fx
             if (new_id >= 0) {
                 app->circuit.components[new_id].rotation = app->place_rotation;
                 if (app->pasting && clipboard_is_single_ic(app)) {
-                    clipboard_apply_eeprom(&app->clipboard_components[0], &app->circuit.components[new_id]);
+                    clipboard_apply_memory(&app->clipboard_components[0], &app->circuit.components[new_id]);
                 }
                 /* circuit_add_ic deliberately does NOT rebuild nets itself
                    (rotation is only set here, after it returns, and pin world

@@ -10,7 +10,7 @@
 #include "undo.h"
 #include "schematic_io.h"
 #include "platform_win32.h"
-#include "ics/at28c64b.h"
+#include "ic_memory.h"
 #include "theme.h"
 
 /* Shared by app_init and the New Schematic/Open File paths - clears every
@@ -84,8 +84,8 @@ static void app_reset_transient_state(App *app) {
     undo_init();
     undo_push(&app->circuit);
     /* with that history gone, so is the last reference to the previous
-       document's EEPROM contents */
-    ic_at28c64b_release_unused(app->circuit.components, app->circuit.component_high_water);
+       document's memory contents */
+    ic_memory_release_unused(app->circuit.components, app->circuit.component_high_water);
 }
 
 /* Builds "Isonic Developer x64 - <filename or Untitled><*if dirty>" and
@@ -277,8 +277,8 @@ int clipboard_is_empty(const App *app) {
 
 void clipboard_clear(App *app) {
     for (int i = 0; i < app->clipboard_component_count; i++) {
-        free(app->clipboard_components[i].eeprom_data);
-        app->clipboard_components[i].eeprom_data = NULL;
+        free(app->clipboard_components[i].memory_data);
+        app->clipboard_components[i].memory_data = NULL;
     }
     app->clipboard_component_count = 0;
     app->clipboard_wire_count = 0;

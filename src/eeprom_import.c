@@ -24,7 +24,7 @@ static int parse_lines(FILE *f, unsigned char *data, int size, char *error, size
             return -1;
         }
         if (count >= size) {
-            snprintf(error, error_cap, "The file has more than %d data lines, which is all this EEPROM can hold. "
+            snprintf(error, error_cap, "The file has more than %d data lines, which is all this IC can hold. "
                      "Nothing was imported.", size);
             return -1;
         }

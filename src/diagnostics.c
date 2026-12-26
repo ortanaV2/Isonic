@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "diagnostics.h"
+#include "ic_registry.h"
 #include "sim.h"
 
 /* Matches the real 74HC-series fan-out spec quoted earlier in this project's
@@ -129,13 +130,13 @@ static void collect_nets(Circuit *circuit) {
             n->pin_total++;
             if (p->direction == PIN_POWER) continue;
             if (p->value == SIG_CONFLICT) n->has_conflict = 1;
-            if (p->direction == PIN_OUTPUT) {
+            if (p->direction == PIN_OUTPUT || (p->direction == PIN_BIDIR && sim_pin_drives(ci, pi))) {
                 if (p->value != SIG_HIZ && n->out_pin_count < NET_MAX_DRIVERS) {
                     n->out_pins[n->out_pin_count].component_id = ci;
                     n->out_pins[n->out_pin_count].pin_index = pi;
                     n->out_pin_count++;
                 }
-            } else { /* PIN_INPUT */
+            } else { /* PIN_INPUT, or a PIN_BIDIR that is one right now */
                 if (n->in_pin_count < NET_MAX_LOADS) {
                     n->in_pins[n->in_pin_count].component_id = ci;
                     n->in_pins[n->in_pin_count].pin_index = pi;
@@ -231,7 +232,8 @@ static void check_floating_pins(Circuit *circuit, DiagnosticSet *out) {
         Diagnostic *d = NULL; /* lazily claimed on this component's first floating pin */
         for (int pi = 0; pi < c->pin_count; pi++) {
             Pin *p = &c->pins[pi];
-            if (p->direction != PIN_INPUT || p->decorative) continue;
+            int is_input = p->direction == PIN_INPUT || (p->direction == PIN_BIDIR && !sim_pin_drives(ci, pi));
+            if (!is_input || p->decorative) continue;
 
             /* floating == physically alone on its own net: nothing else
                shares it (pin_total counts only this pin) and no wire is on
@@ -276,6 +278,39 @@ static void check_floating_pins(Circuit *circuit, DiagnosticSet *out) {
     }
 }
 
+/* An output that isn't a clean clock (RCO of a counter) wired straight to a
+   clock input. Follows from the wiring alone: the simulation can't show the
+   pulses that make this dangerous. */
+static void check_clock_sources(const Circuit *circuit, DiagnosticSet *out) {
+    for (int ni = 0; ni < g_net_count && out->count < DIAG_MAX; ni++) {
+        const NetInfo *n = &g_nets[ni];
+        Diagnostic *d = NULL;
+        for (int i = 0; i < n->out_pin_count && d == NULL; i++) {
+            const Component *source = &circuit->components[n->out_pins[i].component_id];
+            const IC_PinDef *output = &source->ic_def->pins[n->out_pins[i].pin_index];
+            if (!output->not_a_clock) continue;
+            for (int k = 0; k < n->in_pin_count; k++) {
+                int ci = n->in_pins[k].component_id, pi = n->in_pins[k].pin_index;
+                if (!circuit->components[ci].ic_def->pins[pi].is_clock) continue;
+                if (d == NULL) {
+                    d = &out->items[out->count++];
+                    memset(d, 0, sizeof(*d));
+                    d->severity = DIAG_WARNING;
+                    d->category = DIAG_CLOCK_SOURCE;
+                    diag_add_wires(d, n->wire_ids, n->wire_count);
+                    diag_add_pin(d, n->out_pins[i].component_id, n->out_pins[i].pin_index);
+                    snprintf(d->summary, sizeof(d->summary), "%s as Clock", output->name);
+                    snprintf(d->detail, sizeof(d->detail),
+                             "%s of this %s drives a clock input. It can pulse briefly while the count changes, which "
+                             "Isonic doesn't simulate. Give all counters the same clock and connect %s to ENT of the next one.",
+                             output->name, source->ic_def->name, output->name);
+                }
+                diag_add_pin(d, ci, pi);
+            }
+        }
+    }
+}
+
 /* What the simulation noticed. Only the pin is marked, not its wires: they
    would lose their high/low color until the next edit. */
 static void add_timing_findings(DiagnosticSet *out) {
@@ -297,6 +332,7 @@ void diagnostics_compute(Circuit *circuit, DiagnosticSet *out) {
 
     check_bus_conflict_and_overwrite(out);
     add_timing_findings(out);
+    check_clock_sources(circuit, out);
     check_fan_out(out);
     check_floating_pins(circuit, out);
 }

@@ -6,7 +6,7 @@
 #include "sim.h"
 #include "ic_registry.h"
 #include "ic_timing.h"
-#include "ics/at28c64b.h"
+#include "ic_memory.h"
 
 /* An event-driven simulation: every output change is an event at a certain
    picosecond, and only the ICs behind a changed net are evaluated again.
@@ -84,7 +84,7 @@ typedef struct {
    through gates, or NONE. */
 typedef struct {
     int net;
-    unsigned char is_output;
+    unsigned char is_output, is_input; /* both for PIN_BIDIR, neither for PIN_POWER */
     /* outputs only: */
     unsigned char value;  /* what the pin drives right now */
     unsigned char target; /* what it will drive once all delays have passed */
@@ -112,7 +112,8 @@ typedef struct {
     unsigned char value;
 } InputState;
 
-/* An input that acts on its edges: LE, CLK, CLR, WE. */
+/* An input that acts on its edges: LE, CLK, CLR, WE. For a RAM CE and WE
+   together, low while a write runs. */
 typedef struct {
     unsigned char level;     /* the last defined one, X if there was none yet */
     SimTime rise, fall;      /* last edges */
@@ -152,7 +153,7 @@ typedef struct {
     SimTime phase_start;
     uint32_t timer_event; /* 0 = not running */
 
-    /* EEPROM */
+    /* EEPROM, RAM */
     unsigned char *mem;
     int writing, write_ignored, write_address;
     SimTime write_start, busy_until, address_changed, ce_changed, oe_changed;
@@ -431,8 +432,8 @@ static void eval_gate(int comp, unsigned changed) {
     int latch = NONE;
     for (int i = 0; i < c->pin_count; i++) {
         const PinState *p = &g.pins[pin_id(comp, i)];
-        in[i] = p->is_output ? (SignalValue)p->target : read_pin(comp, i + 1);
-        if (p->is_output) continue;
+        in[i] = p->is_output && !p->is_input ? (SignalValue)p->target : read_pin(comp, i + 1);
+        if (!p->is_input) continue;
         if (in[i] == X && !is_floating(comp, i + 1) && (c->timing->select_pins & (1u << i))) unknown[unknown_count++] = i;
         if ((changed & (1u << i)) && g.nets[p->net].latch != NONE) latch = g.nets[p->net].latch;
     }
@@ -647,6 +648,84 @@ static void eval_counter(int comp) {
     }
 }
 
+#define SYNC_CLR 1
+#define SYNC_CLK 2
+#define SYNC_ENP 7
+#define SYNC_LOAD 9
+#define SYNC_ENT 10
+#define SYNC_RCO 15
+static const int k_sync_d[4] = { 3, 4, 5, 6 };
+static const int k_sync_q[4] = { 14, 13, 12, 11 };
+
+/* True if the input was stable for long enough before CLK. */
+static int is_settled(int comp, int number, float setup) {
+    return read_pin(comp, number) != X && g.now - pin_net(comp, number)->changed >= ns_to_time(setup);
+}
+
+/* The level that a clock edge finds at an input. One that changed too late, or
+   has no level at all, is left to chance. */
+static SignalValue sample_at_clock(int comp, int number, float setup) {
+    if (is_settled(comp, number, setup)) return read_pin(comp, number);
+    const IC_Def *def = g.comps[comp].def;
+    const char *name = def->pins[number - 1].name;
+    if (read_pin(comp, number) != X) {
+        report(1, comp, number, "Setup Time",
+               "%s of this %s still changed %.1f ns before the rising edge of CLK, the datasheet asks for %.0f ns. The "
+               "count may be wrong now.", name, def->name, time_to_ns(g.now - pin_net(comp, number)->changed), setup);
+    } else if (pin_net(comp, number)->driver_count > 0) { /* else it is unwired, which diagnostics.c shows */
+        report(1, comp, number, "Setup Time",
+               "%s of this %s had no valid level at the rising edge of CLK. The count may be wrong now.", name, def->name);
+    }
+    return coin_flip(comp) ? SIG_HIGH : SIG_LOW;
+}
+
+/* The count after a clock edge. Only inputs that matter for it are checked. */
+static unsigned next_sync_count(int comp) {
+    const CompState *c = &g.comps[comp];
+    const IC_Timing *t = c->timing;
+    if (sample_at_clock(comp, SYNC_CLR, t->clear_setup) == SIG_LOW) return 0;
+    if (sample_at_clock(comp, SYNC_LOAD, t->load_setup) == SIG_LOW) {
+        unsigned loaded = 0;
+        for (int i = 0; i < 4; i++) {
+            if (sample_at_clock(comp, k_sync_d[i], t->setup) == SIG_HIGH) loaded |= 1u << i;
+        }
+        return loaded;
+    }
+    /* one of them surely low is enough to stop it */
+    if (is_settled(comp, SYNC_ENP, t->enable_setup) && read_pin(comp, SYNC_ENP) == SIG_LOW) return c->count;
+    if (is_settled(comp, SYNC_ENT, t->enable_setup) && read_pin(comp, SYNC_ENT) == SIG_LOW) return c->count;
+    int enp = sample_at_clock(comp, SYNC_ENP, t->enable_setup) == SIG_HIGH;
+    int ent = sample_at_clock(comp, SYNC_ENT, t->enable_setup) == SIG_HIGH;
+    return enp && ent ? (c->count + 1) & 0xF : c->count;
+}
+
+static void eval_sync_counter(int comp, unsigned changed) {
+    CompState *c = &g.comps[comp];
+    float width = c->timing->width;
+    SimTime last_rise = c->control.rise, last_fall = c->control.fall;
+    Edge edge = track_control(&c->control, read_pin(comp, SYNC_CLK));
+
+    if (edge == EDGE_RISE) {
+        int is_short = g.now - last_fall < ns_to_time(width);
+        if (is_short) report_counter_pulse(comp, SYNC_CLK, "CLK low", g.now - last_fall, width);
+        unsigned next = next_sync_count(comp);
+        c->count_before = c->count;
+        if (!is_short || coin_flip(comp)) c->count = next;
+    } else if (edge == EDGE_FALL && g.now - last_rise < ns_to_time(width)) {
+        report_counter_pulse(comp, SYNC_CLK, "CLK high", g.now - last_rise, width);
+        if (coin_flip(comp)) c->count = c->count_before;
+    } else if (edge == EDGE_GLITCH) {
+        report_counter_glitch(comp, SYNC_CLK, "CLK");
+        if (coin_flip(comp)) c->count = next_sync_count(comp);
+    }
+
+    for (int i = 0; i < 4; i++) {
+        drive_output(comp, k_sync_q[i] - 1, (c->count >> i) & 1 ? SIG_HIGH : SIG_LOW, changed, NONE);
+    }
+    /* RCO also follows ENT, without any clock edge */
+    drive_output(comp, SYNC_RCO - 1, c->count == 0xF ? read_pin(comp, SYNC_ENT) : SIG_LOW, changed, NONE);
+}
+
 /* True if anything but this IC itself drives the net - DISCH is usually tied to
    TRIG and THRES through the RC network. */
 static int driven_from_outside(int comp, int number) {
@@ -690,21 +769,22 @@ static void eval_timer(int comp, unsigned changed, int time_is_up) {
     drive_output(comp, TIMER_DISCH - 1, c->count ? SIG_HIZ : SIG_LOW, changed, NONE);
 }
 
+/* The RAM has all of these at the same pins. */
 #define EEPROM_CE 20
 #define EEPROM_OE 22
 #define EEPROM_WE 27
-static const int k_eeprom_a[13] = { 10, 9, 8, 7, 6, 5, 4, 3, 25, 24, 21, 23, 2 };
 static const int k_eeprom_io[8] = { 11, 12, 13, 15, 16, 17, 18, 19 };
 
 /* The address, with the bits that have no valid level set in *unknown. An
    unwired one counts as low. */
-static int eeprom_address(int comp, int *unknown) {
+static int memory_address(int comp, int *unknown) {
+    const IC_MemoryDef *memory = g.comps[comp].def->memory;
     int address = 0;
     *unknown = 0;
-    for (int i = 0; i < 13; i++) {
-        SignalValue v = read_pin(comp, k_eeprom_a[i]);
+    for (int i = 0; i < memory->address_bits; i++) {
+        SignalValue v = read_pin(comp, memory->address_pins[i]);
         if (v == SIG_HIGH) address |= 1 << i;
-        else if (v == X && !is_floating(comp, k_eeprom_a[i])) *unknown |= 1 << i;
+        else if (v == X && !is_floating(comp, memory->address_pins[i])) *unknown |= 1 << i;
     }
     return address;
 }
@@ -712,7 +792,7 @@ static int eeprom_address(int comp, int *unknown) {
 /* What a finished read puts on the I/O pins. */
 static void eeprom_read(int comp, SignalValue out[8]) {
     const CompState *c = &g.comps[comp];
-    int unknown, address = eeprom_address(comp, &unknown);
+    int unknown, address = memory_address(comp, &unknown);
     int ones = 0xFF, zeros = 0xFF, bits = 0;
     for (int u = unknown; u != 0; u &= u - 1) bits++;
     if (c->mem == NULL || bits > 6) {
@@ -766,7 +846,7 @@ static void eeprom_check_write(int comp, SignalValue ce, SignalValue oe, Edge we
     if (writing && !c->writing) {
         int unknown;
         c->write_start = g.now;
-        c->write_address = eeprom_address(comp, &unknown);
+        c->write_address = memory_address(comp, &unknown);
         c->write_ignored = g.now < c->busy_until;
         if (c->write_ignored) {
             report(1, comp, EEPROM_WE, "Write Ignored",
@@ -798,28 +878,102 @@ static void eeprom_check_write(int comp, SignalValue ce, SignalValue oe, Edge we
     }
 }
 
-static void eval_eeprom(int comp, unsigned changed) {
+/* Stores what is on the I/O pins at the end of a write. If it is not certain
+   that the cells took it, each bit is left to chance. */
+static void ram_store(int comp, int address, int is_certain) {
+    CompState *c = &g.comps[comp];
+    if (c->mem == NULL) return;
+    unsigned char byte = c->mem[address];
+    for (int i = 0; i < 8; i++) {
+        int number = k_eeprom_io[i];
+        unsigned char bit = (unsigned char)(1 << i);
+        SignalValue v = read_pin(comp, number);
+        SimTime stable = g.now - pin_net(comp, number)->changed;
+        int is_early = stable < ns_to_time(c->timing->setup);
+        if (v == X && driven_from_outside(comp, number)) {
+            report(1, comp, number, "Setup Time",
+                   "The data at this %s had no valid level at the end of a write. The stored bits are random.", c->def->name);
+        } else if (v != X && is_early) {
+            report(1, comp, number, "Setup Time",
+                   "The data at this %s still changed %.1f ns before the end of a write, the datasheet asks for %.0f ns. "
+                   "The stored bits are random.", c->def->name, time_to_ns(stable), c->timing->setup);
+        }
+        if (v == X || is_early) v = coin_flip(comp) ? SIG_HIGH : SIG_LOW;
+        if (!is_certain && coin_flip(comp)) continue;
+        byte = v == SIG_HIGH ? (unsigned char)(byte | bit) : (unsigned char)(byte & ~bit);
+    }
+    c->mem[address] = byte;
+}
+
+/* A write runs while CE and WE are both low, whatever OE does. All that time
+   the addressed cells are open, so another address takes the data as well.
+   Called before address_changed and ce_changed are updated: a change at the
+   very end of a write is allowed (tWR = 0). */
+static void ram_check_write(int comp, SignalValue ce, SignalValue we, int address_moved) {
+    CompState *c = &g.comps[comp];
+    const IC_Timing *t = c->timing;
+    SignalValue write = ce == SIG_HIGH || we == SIG_HIGH ? SIG_HIGH : ce == SIG_LOW && we == SIG_LOW ? SIG_LOW : X;
+    int unknown, address = memory_address(comp, &unknown);
+    SimTime start = c->control.fall;
+    Edge edge = track_control(&c->control, write);
+
+    if (edge == EDGE_RISE) {
+        SimTime width = g.now - start;
+        SimTime valid = g.now - (c->address_changed > c->ce_changed ? c->address_changed : c->ce_changed);
+        int is_short = width < ns_to_time(t->width), is_late = valid < ns_to_time(t->write_valid);
+        if (is_short) {
+            report(1, comp, EEPROM_WE, "Short Pulse",
+                   "A write to this %s lasted only %.1f ns, the datasheet asks for %.0f ns. The byte may be wrong now.",
+                   c->def->name, time_to_ns(width), t->width);
+        } else if (is_late) {
+            report(1, comp, EEPROM_WE, "Address Timing",
+                   "Address and CE of this %s were only stable for the last %.1f ns of a write, the datasheet asks for "
+                   "%.0f ns. The byte may be wrong now.", c->def->name, time_to_ns(valid), t->write_valid);
+        }
+        ram_store(comp, c->write_address, !is_short && !is_late);
+    } else if (edge == EDGE_GLITCH && c->control.level == SIG_HIGH) {
+        report(1, comp, EEPROM_WE, "Glitch",
+               "WE or CE of this %s had no valid level for a moment. That may have been enough to write a wrong byte.",
+               c->def->name);
+        ram_store(comp, address, 0);
+    } else if (edge == EDGE_FALL && unknown != 0) {
+        report(1, comp, EEPROM_WE, "Address Timing",
+               "The address of this %s had no valid level yet when a write began. Other bytes may be overwritten, too.",
+               c->def->name);
+    } else if (edge == EDGE_NONE && !g.settling && c->control.level == SIG_LOW && address_moved) {
+        report(1, comp, EEPROM_WE, "Address Timing",
+               "The address of this %s changed %.1f ns after a write began. It has to stay until the end, or other bytes "
+               "are overwritten, too.", c->def->name, time_to_ns(g.now - start));
+        if (address != c->write_address) ram_store(comp, c->write_address, 0);
+    }
+    c->write_address = address;
+}
+
+static void eval_memory(int comp, unsigned changed) {
     CompState *c = &g.comps[comp];
     const TimingArc *arcs = c->timing->arcs;
     SignalValue ce = read_pin(comp, EEPROM_CE), oe = read_pin(comp, EEPROM_OE), we = read_pin(comp, EEPROM_WE);
+    const IC_MemoryDef *memory = c->def->memory;
+    int is_ram = c->timing->model == TIMED_RAM;
     unsigned address_pins = 0;
-    for (int i = 0; i < 13; i++) address_pins |= PIN_BIT(k_eeprom_a[i]);
+    for (int i = 0; i < memory->address_bits; i++) address_pins |= PIN_BIT(memory->address_pins[i]);
     int address_moved = (changed & address_pins) != 0;
     int controls_moved = (changed & (PIN_BIT(EEPROM_CE) | PIN_BIT(EEPROM_OE) | PIN_BIT(EEPROM_WE))) != 0;
     SimTime we_fall = c->control.fall;
-    Edge we_edge = track_control(&c->control, we);
+    Edge we_edge = is_ram ? EDGE_NONE : track_control(&c->control, we);
+    if (is_ram) ram_check_write(comp, ce, we, address_moved);
 
     if (g.settling) {
         int unknown;
         c->writing = ce == SIG_LOW && oe != SIG_LOW && we == SIG_LOW;
         c->write_ignored = 0;
         c->write_start = LONG_AGO;
-        c->write_address = eeprom_address(comp, &unknown);
+        c->write_address = memory_address(comp, &unknown);
     } else {
         if (address_moved) c->address_changed = g.now;
         if (changed & PIN_BIT(EEPROM_CE)) c->ce_changed = g.now;
         if (changed & (PIN_BIT(EEPROM_OE) | PIN_BIT(EEPROM_WE))) c->oe_changed = g.now;
-        eeprom_check_write(comp, ce, oe, we_edge, we_fall, address_moved);
+        if (!is_ram) eeprom_check_write(comp, ce, oe, we_edge, we_fall, address_moved);
     }
 
     int off = ce == SIG_HIGH || oe == SIG_HIGH || we == SIG_LOW || is_floating(comp, EEPROM_CE) ||
@@ -839,14 +993,14 @@ static void eval_eeprom(int comp, unsigned changed) {
             if (g.pins[pin].target != v) schedule_pin(pin, v, g.now + pick_delay(comp, pi, arcs[0].prop), NONE, 0);
             continue;
         }
-        /* the old data is not guaranteed any longer than 0 ns (tOH), the new
+        /* the old data is not guaranteed any longer than tOH, the new
            data not before all three access times are over */
         SimTime valid = c->address_changed + pick_delay(comp, pi, arcs[0].prop);
         SimTime t = c->ce_changed + pick_delay(comp, pi, arcs[1].prop);
         if (t > valid) valid = t;
         t = c->oe_changed + pick_delay(comp, pi, arcs[2].prop);
         if (t > valid) valid = t;
-        schedule_pin(pin, X, g.now + 1, NONE, 0);
+        schedule_pin(pin, X, g.now + (controls_moved ? 1 : ns_to_time(c->timing->output_hold)), NONE, 0);
         schedule_pin(pin, v, valid, NONE, 0);
     }
 }
@@ -860,8 +1014,10 @@ static void eval_component(int comp) {
         case TIMED_GATE: eval_gate(comp, changed); break;
         case TIMED_LATCH: eval_latch(comp, changed); break;
         case TIMED_COUNTER: eval_counter(comp); break;
+        case TIMED_SYNC_COUNTER: eval_sync_counter(comp, changed); break;
         case TIMED_TIMER: eval_timer(comp, changed, 0); break;
-        case TIMED_EEPROM: eval_eeprom(comp, changed); break;
+        case TIMED_EEPROM:
+        case TIMED_RAM: eval_memory(comp, changed); break;
     }
 }
 
@@ -1045,7 +1201,7 @@ static void free_netlist(void) {
      latch    bits 1-8, as SignalValues of 4 bits each, the lower half first
      counter  bytes 0-1 count
      timer    byte 0 output, bytes 1-2 ms since it last changed
-     EEPROM   belongs to at28c64b.c */
+     memory   belongs to ic_memory.c */
 static void load_state(CompState *c, const Component *src) {
     const unsigned char *s = src->seq_state;
     memcpy(c->seq_state, s, sizeof(c->seq_state));
@@ -1056,8 +1212,8 @@ static void load_state(CompState *c, const Component *src) {
             unsigned char v = i % 2 == 0 ? s[i / 2] & 0x0F : s[i / 2] >> 4;
             c->bits[i] = v == SIG_LOW || v == SIG_HIGH ? v : X;
         }
-    } else if (c->timing->model == TIMED_COUNTER) {
-        c->count = (s[0] | ((unsigned)s[1] << 8)) & 0xFFF;
+    } else if (c->timing->model == TIMED_COUNTER || c->timing->model == TIMED_SYNC_COUNTER) {
+        c->count = (s[0] | ((unsigned)s[1] << 8)) & (c->timing->model == TIMED_COUNTER ? 0xFFF : 0xF);
     } else if (c->timing->model == TIMED_TIMER) {
         SimTime elapsed = (SimTime)(s[1] | (s[2] << 8)) * SIM_MS;
         c->count = s[0] != 0;
@@ -1076,6 +1232,7 @@ static void save_state(const CompState *c, Component *dst) {
             for (int i = 0; i < 4; i++) s[i] = (unsigned char)(c->bits[2 * i] | (c->bits[2 * i + 1] << 4));
             break;
         case TIMED_COUNTER:
+        case TIMED_SYNC_COUNTER:
             s[0] = (unsigned char)(c->count & 0xFF);
             s[1] = (unsigned char)(c->count >> 8);
             break;
@@ -1086,7 +1243,27 @@ static void save_state(const CompState *c, Component *dst) {
             s[2] = (unsigned char)(elapsed >> 8);
             break;
         case TIMED_EEPROM:
+        case TIMED_RAM:
             break;
+    }
+}
+
+int sim_power_up(Component *c) {
+    unsigned char *s = c->seq_state;
+    switch (ic_timing_get(c->ic_def->name)->model) {
+        case TIMED_LATCH:
+            for (int i = 0; i < 4; i++) {
+                unsigned char r = power_up_random_byte();
+                s[i] = (unsigned char)((r & 1 ? SIG_HIGH : SIG_LOW) | ((r & 2 ? SIG_HIGH : SIG_LOW) << 4));
+            }
+            return 1;
+        case TIMED_COUNTER:
+        case TIMED_SYNC_COUNTER:
+            s[0] = power_up_random_byte();
+            s[1] = power_up_random_byte();
+            return 1;
+        case TIMED_RAM: return 1;
+        default: return 0;
     }
 }
 
@@ -1126,10 +1303,14 @@ static void list_net_members(void) {
                 if (def->direction == PIN_POWER || def->decorative) continue;
                 Net *n = &g.nets[p->net];
                 if (pass == 0) n->capacitance += p->is_output ? c->timing->cout : c->timing->cin;
-                else if (p->is_output) g.net_drivers[n->driver_first + n->driver_count] = pin_id(ci, pi);
-                else g.net_loads[n->load_first + n->load_count] = pin_id(ci, pi);
-                if (p->is_output) n->driver_count++;
-                else n->load_count++;
+                if (p->is_output) {
+                    if (pass == 1) g.net_drivers[n->driver_first + n->driver_count] = pin_id(ci, pi);
+                    n->driver_count++;
+                }
+                if (p->is_input) {
+                    if (pass == 1) g.net_loads[n->load_first + n->load_count] = pin_id(ci, pi);
+                    n->load_count++;
+                }
             }
         }
         for (int i = 0; i < g.input_total; i++) {
@@ -1181,12 +1362,14 @@ static int rebuild(Circuit *circuit) {
         c->timing = ic_timing_get(src->ic_def->name);
         c->unit = src->unit;
         c->pin_count = src->pin_count;
-        c->mem = ic_at28c64b_memory(src);
+        c->mem = ic_memory(src);
         load_state(c, src);
         for (int pi = 0; pi < src->pin_count; pi++) {
             PinState *p = &g.pins[pin_id(ci, pi)];
             p->net = net_for_root(root_net, circuit_pin_net_root(circuit, ci, pi));
-            p->is_output = src->pins[pi].direction == PIN_OUTPUT;
+            PinDirection direction = src->pins[pi].direction;
+            p->is_output = direction == PIN_OUTPUT || direction == PIN_BIDIR;
+            p->is_input = direction == PIN_INPUT || direction == PIN_BIDIR;
             SignalValue v = src->pins[pi].value;
             p->value = p->target = v == SIG_CONFLICT || v == SIG_HIZ ? X : (unsigned char)v;
             p->latch = NONE;
@@ -1224,7 +1407,7 @@ static int rebuild(Circuit *circuit) {
     return 1;
 }
 
-/* Picks up toggled Input wires and edited EEPROM contents. */
+/* Picks up toggled Input wires and edited memory contents. */
 static void read_inputs(const Circuit *circuit) {
     for (int i = 0; i < g.input_total; i++) {
         InputState *in = &g.inputs[i];
@@ -1234,7 +1417,7 @@ static void read_inputs(const Circuit *circuit) {
         mark_net_dirty(in->net);
     }
     for (int i = 0; i < g.comp_total; i++) {
-        if (g.comps[i].in_use && g.comps[i].timing->model == TIMED_EEPROM) queue_component(i, 0);
+        if (g.comps[i].in_use && g.comps[i].mem != NULL) queue_component(i, 0);
     }
     propagate();
 }
@@ -1242,6 +1425,11 @@ static void read_inputs(const Circuit *circuit) {
 static SignalValue published_value(int net) {
     unsigned char v = g.nets[net].value;
     return v == SIG_HIZ ? SIG_UNKNOWN : (SignalValue)v;
+}
+
+int sim_pin_drives(int component_id, int pin_index) {
+    int pin = pin_id(component_id, pin_index);
+    return pin < g.pin_total && g.pins[pin].is_output && g.pins[pin].value != SIG_HIZ;
 }
 
 static void publish(Circuit *circuit) {
