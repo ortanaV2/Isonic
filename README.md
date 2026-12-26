@@ -86,106 +86,23 @@ independent of any schematic file.
 
 ## Controls
 
-- **Left click** — tool-dependent: place/draw with the active tool, or
-  select/drag in Select mode
-- **Ctrl + drag a wire end** — extend or shorten that wire together with every
-  selected wire of the same orientation, by the same amount and at the same
-  side (e.g. all right ends of a horizontal bus)
-- **Ctrl + click** — add an item to the selection or remove it again; on a wire
-  end it only adds
-- **Right click** — delete whatever's under the cursor
-- **Middle mouse drag** — pan the camera
-- **Mouse wheel** — zoom (centered on the cursor), or scroll the Components menu,
-  the Settings popup or the Manage Data panel
-- **Mouse back/forward buttons** — undo/redo
-- **W** — switch to the Wire tool
-- **F** — switch to the Via tool
-- **Space** — switch to Select mode
-- **Q** — switch to the Input tool
-- **E** — switch to the Output tool
-- **T** — switch to the Text Label tool
-- **R** — while an IC is pending placement (Components menu, Ctrl+C, or
-  Ctrl+V), rotate it 90° counterclockwise before dropping it
-- **1-9** — pick which layer new wires route on
-- **Double middle-click** — reset the camera to its default position/zoom
-- **Shift (hold)** — preview all layers at once; **Ctrl+Shift** toggles that
-  preview locked on/off
-- **Delete / Backspace** — delete the current selection, or whatever is under
-  the cursor if nothing is selected
-- **Escape** — finish typing a label (keeping its text), cancel the current
-  action, close an open popup, or drop the selection
-- **Ctrl+S** — save (falls through to Save As if the schematic has no path yet)
-- **Ctrl+Z / Ctrl+Y** — undo / redo (**Ctrl+Shift+Z** also redoes)
+| Input | Action |
+| --- | --- |
+| Left click / drag | Use the active tool, or select and move in Select mode |
+| Right click | Delete the item under the cursor |
+| Middle mouse drag, mouse wheel | Pan, zoom |
+| `Space`, `W`, `F` | Select, Wire and Via tool |
+| `Q`, `E` | Input and Output tool |
+| `R` | Rotate an IC while placing it |
+| `1`–`9` | Choose the layer for new wires |
+| `Ctrl+C` / `Ctrl+V` | Copy / paste |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Ctrl+S` | Save |
 
-All of the above (except the number keys, Delete/Backspace/Escape, and the
-Shift/Ctrl+Shift layer-preview chord) can be rebound from the Settings popup.
+The [user manual](docs/MANUAL.md) has the complete list, along with the
+available parts, settings, memory editing, annotations and layers.
 
-Tools are also selectable from the taskbar at the top of the window (Select,
-Wire, Via, Input, Output). The **Components** button opens a categorized,
-fold-up parts menu — click a category to expand it, then click a part to
-start placing it. Rest the cursor on a part to see its key features, what it is
-typically used for and, for an obsolete one, its replacement. **View on DigiKey**
-on that card opens its product page at DigiKey Austria in the browser. The parts:
-
-- **Logic Gates** — AND (SN74HC08N), OR (SN74HC32N), NOT (SN74HCT04N,
-  SN74HC540N), NAND (CD74HC00E), NOR (SN74HC02N), XOR (SN74HC86N)
-- **Multiplexers** — 8:1 MUX (SN74HC151N), Dual 4:1 MUX (SN74HC153N)
-- **Demultiplexers** — 1:8 DEMUX (CD74HCT238E)
-- **Buffers** — Tri-State Buffer (SN74HC244N), Bus Transceiver (SN74HCT245N)
-- **Latches** — D-Latch (TC74HC373APF)
-- **Counters** — 12-Bit Binary Counter (SN74HC4040N), 4-Bit Loadable Counter
-  (SN74HC163N)
-- **Timers** — Timer (LMC555CN)
-- **Memory** — EEPROM (AT28C64B-15PU), RAM (AS6C62256-55PCN)
-- **Arithmetic** — 4-Bit Adder (CD74HC283E)
-- **Obsolete** — parts replaced by one above, for existing schematics: NOT
-  (CD74HC04E), NAND (SN74HC00N), Dual 1:4 DEMUX (CD4555BE), Timer (TLC555)
-
-### Taskbar
-
-- **File** — New Schematic, New Window, Open File, Import Schematic, Save,
-  Save As, Close Window (prompts to save unsaved changes first)
-- **Settings** — color theme, autosave frequency, Layers panel corner, drag
-  selection, and keybind rebinding, with Save (lit while there are unsaved changes) and Reset
-  Default. **Isonic** is the standard dark gray theme, **EDA** a black canvas
-  with the same hues tuned to look like a PCB editor. The theme only changes how
-  layer colors are displayed, never what is saved in a schematic. **Drag
-  Selection** decides what the selection box picks up: with **Entire** only what
-  lies completely inside it, with **Touch** anything it touches
-- **Section-Labeling / Text Label** — a separate group to the right of
-  Components, for framing and annotating a schematic rather than building
-  it; see "Annotations" below
-- **Manage Data** — appears when a single EEPROM or RAM is selected; opens a panel
-  to view/edit its memory contents directly. A RAM forgets them when the file is
-  closed. **Import** loads a `.txt`
-  file with one byte per line as 8 binary digits (MSB first), starting
-  at address 0; blank lines are skipped, and addresses past the end of the
-  file keep their contents:
-
-  ```
-  11011001
-  00000000
-  00000100
-  ```
-
-### Annotations
-
-**Section-Labeling** drags out a light-gray rectangle to frame off part of a
-schematic, labeled at its top-right corner. In Select mode you can drag its
-body to move it, drag any of its 4 corners to resize it, or double-click its
-label to rename it — the small lock icon next to the label freezes all three
-against accidental changes (a locked section can still be selected and
-inspected, just not moved/resized/renamed, and stays out of Delete's way
-too). Typing the label happens immediately after you draw the rectangle;
-Enter, Escape or clicking elsewhere confirms it, confirming empty discards
-the whole section.
-
-**Text Label** places a single line of freestanding text with a click, and
-starts you typing it immediately the same way. Double-click any placed label
-to retype it. Neither tool draws anything electrical — both are purely for
-keeping your bearings in a large schematic.
-
-### Simulation
+## Simulation
 
 Time passes in Isonic as it does in reality, but every signal change is
 calculated in picoseconds. Toggle an Input wire, and the change runs through the
@@ -239,16 +156,3 @@ missing decoupling capacitors), slow edges, and supply voltage or temperature.
 An Input wire toggled by hand also never comes close to the highest clock
 frequency of a circuit. No mark therefore doesn't mean that a board is guaranteed
 to work.
-
-### Layers panel
-
-Docked below the taskbar (or centered on the left edge, if set in Settings):
-lists every layer with its color, name, and position in the stack. Click a
-row to make it the active layer for new wires, double-click a name to rename
-it, use the reorder arrows or delete button, or add a new layer from the row
-at the bottom. A layer can be deleted once no wire or via is on it.
-
-The name decides what a layer is: every layer called `GND` drives its wires
-low and every layer called `+5V` drives them high (upper/lower case doesn't
-matter). Several layers of the same name form one net. Rename such a layer to
-anything else and it becomes an ordinary signal layer.
