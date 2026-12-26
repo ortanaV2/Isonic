@@ -6,7 +6,8 @@
 #include "settings.h"
 
 /* The centered-modal "Settings" popup - color theme, autosave frequency, which corner the
-   Layers panel docks to, whether dragging stays connected or detaches, and
+   Layers panel docks to, whether dragging stays connected or detaches,
+   whether the selection box has to enclose things or just touch them, and
    interactive keybind rebinding, plus Save/Reset Default. Unlike layer_panel.h/data_editor.h (docked side panels, always
    visible or toggled in place) this is a true modal: while open it sits over
    a dimming scrim and swallows the whole window (see
@@ -60,6 +61,7 @@ typedef struct {
     SDL_Rect diag_chips_on_rect, diag_chips_off_rect;
     SDL_Rect diag_hover_on_rect, diag_hover_off_rect;
     SDL_Rect wire_drag_stay_rect, wire_drag_detach_rect;
+    SDL_Rect drag_select_entire_rect, drag_select_touch_rect;
     SDL_Rect keybind_box_rects[KEYBIND_ACTION_COUNT];
     SDL_Rect save_button_rect;
     SDL_Rect reset_button_rect;

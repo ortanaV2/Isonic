@@ -48,6 +48,9 @@ typedef struct {
                                      behind at its old position - "unplugging" the connection
                                      instead of stretching it. See snapshot_drag_attachments in
                                      input_handler.c, the single choke point this gates. */
+    int drag_select_touch;       /* 0 = Entire (default): the selection box only picks up what lies
+                                     completely inside it. 1 = Touch: anything the box touches is
+                                     enough - see update_marquee_selection in input_handler.c. */
     /* SDL_Keycode, not SDL_Scancode - these are letter mnemonics (Undo=Z,
        Wire=W, ...), so they must follow the character the user's actual
        keyboard layout produces, not a physical key position. A scancode is

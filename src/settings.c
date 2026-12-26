@@ -29,6 +29,7 @@ void settings_defaults(Settings *settings) {
     settings->diag_chips_enabled = 1;
     settings->diag_hover_enabled = 1;
     settings->wire_drag_detach = 0;
+    settings->drag_select_touch = 0;
     settings->keybind[KEYBIND_SELECT] = SDLK_SPACE;
     settings->keybind[KEYBIND_WIRE] = SDLK_w;
     /* was V - collided with Ctrl+V once Paste got its own keybind below
@@ -87,6 +88,8 @@ void settings_load(Settings *settings) {
             settings->diag_hover_enabled = atoi(val);
         } else if (strcmp(key, "wire_drag_detach") == 0) {
             settings->wire_drag_detach = atoi(val);
+        } else if (strcmp(key, "drag_select_touch") == 0) {
+            settings->drag_select_touch = atoi(val);
         } else if (file_version >= 2) {
             for (int i = 0; i < KEYBIND_ACTION_COUNT; i++) {
                 if (strcmp(key, k_action_keys[i]) == 0) {
@@ -120,6 +123,8 @@ int settings_save(const Settings *settings) {
     kv_write_line(f, line);
     snprintf(line, sizeof(line), "wire_drag_detach=%d", settings->wire_drag_detach);
     kv_write_line(f, line);
+    snprintf(line, sizeof(line), "drag_select_touch=%d", settings->drag_select_touch);
+    kv_write_line(f, line);
     for (int i = 0; i < KEYBIND_ACTION_COUNT; i++) {
         snprintf(line, sizeof(line), "%s=%d", k_action_keys[i], (int)settings->keybind[i]);
         kv_write_line(f, line);
@@ -136,7 +141,8 @@ int settings_equal(const Settings *a, const Settings *b) {
         a->layer_panel_anchor_left != b->layer_panel_anchor_left ||
         a->diag_chips_enabled != b->diag_chips_enabled ||
         a->diag_hover_enabled != b->diag_hover_enabled ||
-        a->wire_drag_detach != b->wire_drag_detach) {
+        a->wire_drag_detach != b->wire_drag_detach ||
+        a->drag_select_touch != b->drag_select_touch) {
         return 0;
     }
     for (int i = 0; i < KEYBIND_ACTION_COUNT; i++) {

@@ -37,7 +37,7 @@
 
 #define MODAL_W 460
 #define HEADER_H 28  /* == data_editor.c/layer_panel.c's own HEADER_H exactly */
-#define ROW_H 30
+#define ROW_H 28
 #define ROW_PAD_X 8  /* == data_editor.c/layer_panel.c's own ROW_PAD_X exactly */
 #define SECTION_GAP 12
 #define FOOTER_GAP 16
@@ -165,7 +165,7 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
        layer_panel_render - built up from the rows actually drawn, rather
        than a hardcoded guess that could drift out of sync with the layout
        below. */
-    int content_h = HEADER_H + ROW_H * 6 + SECTION_GAP + ROW_H + ROW_H * KEYBIND_ACTION_COUNT + FOOTER_GAP + FOOTER_H + ROW_PAD_X;
+    int content_h = HEADER_H + ROW_H * 7 + SECTION_GAP + ROW_H + ROW_H * KEYBIND_ACTION_COUNT + FOOTER_GAP + FOOTER_H + ROW_PAD_X;
     int modal_w = MODAL_W;
     int modal_x = (window_w - modal_w) / 2;
     if (modal_x < 8) modal_x = 8;
@@ -313,6 +313,21 @@ void settings_panel_render(SDL_Renderer *renderer, TTF_Font *font, SettingsPanel
         y += ROW_H;
     }
 
+    /* Whether the selection box only picks up what it fully encloses (Entire)
+       or anything it touches (Touch) - see update_marquee_selection in
+       input_handler.c. */
+    {
+        SDL_Rect row = { sp->modal_rect.x, y, modal_w, ROW_H };
+        if (font != NULL) {
+            text_util_draw(renderer, font, "Drag Selection", row.x + ROW_PAD_X, row.y + (ROW_H - 14) / 2, TEXT_COLOR);
+        }
+        sp->drag_select_touch_rect = (SDL_Rect){ right_x - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
+        sp->drag_select_entire_rect = (SDL_Rect){ sp->drag_select_touch_rect.x - 4 - TOGGLE_W, row.y + (ROW_H - BTN_H) / 2, TOGGLE_W, BTN_H };
+        draw_button(renderer, font, &sp->drag_select_entire_rect, "Entire", !sp->working.drag_select_touch, point_in(&sp->drag_select_entire_rect, hover_x, hover_y));
+        draw_button(renderer, font, &sp->drag_select_touch_rect, "Touch", sp->working.drag_select_touch, point_in(&sp->drag_select_touch_rect, hover_x, hover_y));
+        y += ROW_H;
+    }
+
     y += SECTION_GAP;
     SDL_SetRenderDrawColor(renderer, BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, 255);
     SDL_RenderDrawLine(renderer, sp->modal_rect.x, y, sp->modal_rect.x + modal_w, y);
@@ -442,6 +457,14 @@ SettingsPanelClickResult settings_panel_handle_click(SettingsPanel *sp, int x, i
     }
     if (point_in(&sp->wire_drag_detach_rect, x, y)) {
         sp->working.wire_drag_detach = 1;
+        return SETTINGS_PANEL_CLICK_CONSUMED;
+    }
+    if (point_in(&sp->drag_select_entire_rect, x, y)) {
+        sp->working.drag_select_touch = 0;
+        return SETTINGS_PANEL_CLICK_CONSUMED;
+    }
+    if (point_in(&sp->drag_select_touch_rect, x, y)) {
+        sp->working.drag_select_touch = 1;
         return SETTINGS_PANEL_CLICK_CONSUMED;
     }
     for (int i = 0; i < KEYBIND_ACTION_COUNT; i++) {

@@ -76,7 +76,7 @@ build artifacts.
 
 Schematics save as `.isonic` files — a plain-text, versioned `key=value`
 format that's safe to diff or read by hand. Settings (color theme, autosave
-interval, Layers panel corner, keybinds) persist to `%APPDATA%\Isonic\settings.ini`,
+interval, Layers panel corner, drag selection, keybinds) persist to `%APPDATA%\Isonic\settings.ini`,
 independent of any schematic file.
 
 ## Controls
@@ -135,11 +135,13 @@ start placing it:
 
 - **File** — New Schematic, New Window, Open File, Import Schematic, Save,
   Save As, Close Window (prompts to save unsaved changes first)
-- **Settings** — color theme, autosave frequency, Layers panel corner, and
-  keybind rebinding, with Save (lit while there are unsaved changes) and Reset
+- **Settings** — color theme, autosave frequency, Layers panel corner, drag
+  selection, and keybind rebinding, with Save (lit while there are unsaved changes) and Reset
   Default. **Isonic** is the standard dark gray theme, **EDA** a black canvas
   with the same hues tuned to look like a PCB editor. The theme only changes how
-  layer colors are displayed, never what is saved in a schematic
+  layer colors are displayed, never what is saved in a schematic. **Drag
+  Selection** decides what the selection box picks up: with **Entire** only what
+  lies completely inside it, with **Touch** anything it touches
 - **Section-Labeling / Text Label** — a separate group to the right of
   Components, for framing and annotating a schematic rather than building
   it; see "Annotations" below

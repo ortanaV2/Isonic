@@ -1270,15 +1270,57 @@ static void begin_marquee_select(App *app, int mx, int my) {
     app->marquee_cur_gy = app->marquee_start_gy;
 }
 
-/* Recomputes which components/wires/sections/text labels are enclosed by
+/* Does the segment (ax,ay)-(bx,by) have any point inside the box, edges
+   included? Clips the segment against each side in turn. */
+static int segment_touches_box(float ax, float ay, float bx, float by,
+                               float min_x, float min_y, float max_x, float max_y) {
+    float dir[4] = { ax - bx, bx - ax, ay - by, by - ay };
+    float room[4] = { ax - min_x, max_x - ax, ay - min_y, max_y - ay };
+    float t0 = 0.0f, t1 = 1.0f;
+    for (int i = 0; i < 4; i++) {
+        if (dir[i] == 0.0f) {
+            if (room[i] < 0.0f) return 0; /* parallel to this side and beyond it */
+        } else {
+            float t = room[i] / dir[i];
+            if (dir[i] < 0.0f) {
+                if (t > t0) t0 = t;
+            } else if (t < t1) {
+                t1 = t;
+            }
+        }
+    }
+    return t0 <= t1;
+}
+
+/* Same question for on-canvas text, whose size only exists in screen pixels
+   (see text_label_bounds and its siblings in render.h). */
+static int screen_rect_touches_box(const Camera *cam, const SDL_Rect *r,
+                                   float min_x, float min_y, float max_x, float max_y) {
+    int x0, y0, x1, y1;
+    camera_grid_to_screen_f(cam, min_x, min_y, &x0, &y0);
+    camera_grid_to_screen_f(cam, max_x, max_y, &x1, &y1);
+    return r->x <= x1 && r->x + r->w >= x0 && r->y <= y1 && r->y + r->h >= y0;
+}
+
+/* Recomputes which components/wires/sections/text labels are picked up by
    the current marquee box and marks them .selected - called on every
    mouse-move during a marquee drag (see app_handle_event) so the selection
    previews live as the box grows/shrinks, instead of only appearing once
-   the button is released. Fully enclosed only ("erst markiert, wenn
-   vollständig markiert"), not merely touched - a box that only grazes a
-   component's edge doesn't grab it. A wire counts as enclosed when both its
+   the button is released. Settings.drag_select_touch decides what it takes.
+
+   Entire (default): fully enclosed only ("erst markiert, wenn vollständig
+   markiert") - a box that only grazes a component's edge doesn't grab it. A
+   wire counts as enclosed when both its
    endpoints are inside the box (it has no interior area of its own to
-   test); a Text Label the same way its single anchor point does. A LOCKED
+   test); a Text Label the same way its single anchor point does.
+
+   Touch: any overlap with what's drawn is enough. A wire is tested as the
+   line it is, not its bounding box, so a diagonal one isn't grabbed from the
+   empty corner beside it. A section counts by its outline and label, never
+   its interior (same as clicking, see circuit_find_section_at) - otherwise
+   every box drawn inside a section would grab the section too.
+
+   A LOCKED
    section still gets marquee-selected like anything else (lock only
    protects against move/resize/rename/delete, not selection - see
    circuit.h). Recomputed from scratch every call (clearing first) rather
@@ -1297,6 +1339,8 @@ static void update_marquee_selection(App *app) {
     float gx1 = app->marquee_cur_gx, gy1 = app->marquee_cur_gy;
     float min_x = gx0 < gx1 ? gx0 : gx1, max_x = gx0 > gx1 ? gx0 : gx1;
     float min_y = gy0 < gy1 ? gy0 : gy1, max_y = gy0 > gy1 ? gy0 : gy1;
+    int touch = app->settings.drag_select_touch;
+    SDL_Rect text_rect, lock_rect;
 
     for (int i = 0; i < circuit->component_high_water; i++) {
         Component *c = &circuit->components[i];
@@ -1305,6 +1349,8 @@ static void update_marquee_selection(App *app) {
         component_get_size(c, &w, &h);
         if (c->grid_x >= min_x && c->grid_x + w <= max_x && c->grid_y >= min_y && c->grid_y + h <= max_y) {
             c->selected = 1;
+        } else if (touch && c->grid_x <= max_x && c->grid_x + w >= min_x && c->grid_y <= max_y && c->grid_y + h >= min_y) {
+            c->selected = 1;
         }
     }
     for (int i = 0; i < circuit->wire_high_water; i++) {
@@ -1312,6 +1358,11 @@ static void update_marquee_selection(App *app) {
         if (!w->in_use) continue;
         if (w->from_x >= min_x && w->from_x <= max_x && w->from_y >= min_y && w->from_y <= max_y &&
             w->to_x >= min_x && w->to_x <= max_x && w->to_y >= min_y && w->to_y <= max_y) {
+            w->selected = 1;
+        } else if (touch &&
+                   (segment_touches_box(w->from_x, w->from_y, w->to_x, w->to_y, min_x, min_y, max_x, max_y) ||
+                    (render_wire_terminal_bounds(app->font_large, &app->camera, w, circuit->wire_values[i], &text_rect) &&
+                     screen_rect_touches_box(&app->camera, &text_rect, min_x, min_y, max_x, max_y)))) {
             w->selected = 1;
         }
     }
@@ -1323,12 +1374,23 @@ static void update_marquee_selection(App *app) {
         if (!s->in_use || s->locked) continue;
         if (s->x0 >= min_x && s->x1 <= max_x && s->y0 >= min_y && s->y1 <= max_y) {
             s->selected = 1;
+        } else if (touch &&
+                   (segment_touches_box(s->x0, s->y0, s->x1, s->y0, min_x, min_y, max_x, max_y) ||
+                    segment_touches_box(s->x1, s->y0, s->x1, s->y1, min_x, min_y, max_x, max_y) ||
+                    segment_touches_box(s->x1, s->y1, s->x0, s->y1, min_x, min_y, max_x, max_y) ||
+                    segment_touches_box(s->x0, s->y1, s->x0, s->y0, min_x, min_y, max_x, max_y) ||
+                    (section_label_bounds(app->font_large, &app->camera, s, &text_rect, &lock_rect) &&
+                     screen_rect_touches_box(&app->camera, &text_rect, min_x, min_y, max_x, max_y)))) {
+            s->selected = 1;
         }
     }
     for (int i = 0; i < circuit->text_label_high_water; i++) {
         TextLabel *t = &circuit->text_labels[i];
         if (!t->in_use) continue;
         if (t->x >= min_x && t->x <= max_x && t->y >= min_y && t->y <= max_y) {
+            t->selected = 1;
+        } else if (touch && text_label_bounds(app->font_large, &app->camera, t, &text_rect) &&
+                   screen_rect_touches_box(&app->camera, &text_rect, min_x, min_y, max_x, max_y)) {
             t->selected = 1;
         }
     }
