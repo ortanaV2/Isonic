@@ -38,6 +38,7 @@ static void app_reset_transient_state(App *app) {
     app->drag_attach_count = 0;
     app->drag_attach_via_count = 0;
     app->drag_node_count = 0;
+    app->drag_node_group = 0;
     app->drag_node_via_count = 0;
     app->drag_section_corner = -1;
 
@@ -487,9 +488,10 @@ void app_render(App *app, SDL_Renderer *renderer) {
                     snap_component_a, snap_wire_a, snap_component_b, snap_wire_b);
     render_diagnostic_highlights(renderer, &app->camera, &app->circuit, &app->diagnostics);
 
-    int node_x, node_y;
-    if (app_active_wire_node(app, outside_hover_mx, outside_hover_my, &node_x, &node_y)) {
-        render_wire_node_highlight(renderer, &app->camera, &app->circuit, node_x, node_y);
+    static GridPoint nodes[MAX_DRAG_ATTACHMENTS];
+    int node_count = app_active_wire_nodes(app, outside_hover_mx, outside_hover_my, nodes);
+    for (int i = 0; i < node_count; i++) {
+        render_wire_node_highlight(renderer, &app->camera, &app->circuit, nodes[i].x, nodes[i].y);
     }
 
     /* Text Labels render on top of everything else in the canvas content -

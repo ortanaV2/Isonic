@@ -121,11 +121,14 @@ static void delete_selection(App *app) {
 
 /* Unmarks the wires temporarily highlighted for a DRAG_WIRE_NODE (see
    drag_node_* in app.h) - they aren't tracked by selected_wire_id, since
-   several wires can share one node, so they need their own cleanup. */
+   several wires can share one node, so they need their own cleanup. A group
+   drag marks nothing: it works on the user's own selection, which has to
+   survive it so the same bus can be extended again. */
 static void clear_wire_node_marks(App *app) {
-    for (int i = 0; i < app->drag_node_count; i++) {
+    for (int i = 0; i < app->drag_node_count && !app->drag_node_group; i++) {
         app->circuit.wires[app->drag_node_wire_id[i]].selected = 0;
     }
+    app->drag_node_group = 0;
     app->drag_node_count = 0;
     app->drag_node_via_count = 0;
 }
@@ -1046,6 +1049,219 @@ static void begin_wire_node_drag(App *app, int node_x, int node_y, int gx, int g
     }
 }
 
+/* A wire's orientation as the group drag tells them apart. Diagonals go by
+   the sign of their slope only, so a bus whose wires got slightly different
+   angles still counts as one. */
+typedef enum { ORIENT_HORIZONTAL, ORIENT_VERTICAL, ORIENT_DIAG_DOWN, ORIENT_DIAG_UP } WireOrientation;
+
+static WireOrientation wire_orientation(const Wire *w) {
+    int dx = w->to_x - w->from_x, dy = w->to_y - w->from_y;
+    if (dy == 0) return ORIENT_HORIZONTAL;
+    if (dx == 0) return ORIENT_VERTICAL;
+    return ((dx > 0) == (dy > 0)) ? ORIENT_DIAG_DOWN : ORIENT_DIAG_UP;
+}
+
+/* One end of a selected wire. end_bit is unique per orientation and side
+   (left/right, or top/bottom if vertical), going by where the end lies on the
+   grid and not by which one is stored as "from". */
+typedef struct {
+    GridPoint p;
+    int end_bit;
+} SelectedWireEnd;
+
+#define ORIENT_END_BITS(orientation) (3 << ((orientation) * 2))
+#define ORIENT_COUNT 4
+
+static int selected_wire_end_bit(const Wire *w, int end) {
+    int to_is_far = (w->to_x != w->from_x) ? w->to_x > w->from_x : w->to_y > w->from_y;
+    return 1 << (wire_orientation(w) * 2 + ((end == 1) == to_is_far));
+}
+
+static int compare_grid_points(const void *pa, const void *pb) {
+    const GridPoint *a = (const GridPoint *)pa;
+    const GridPoint *b = (const GridPoint *)pb;
+    if (a->x != b->x) return (a->x > b->x) - (a->x < b->x);
+    return (a->y > b->y) - (a->y < b->y);
+}
+
+static int compare_selected_ends(const void *pa, const void *pb) {
+    return compare_grid_points(&((const SelectedWireEnd *)pa)->p, &((const SelectedWireEnd *)pb)->p);
+}
+
+/* True if two nodes, each given as the end_bits of all selected wires ending
+   there, move together: some orientation has to end at both of them on the
+   same side. Comparing both sides at once keeps a joint in the middle of a
+   straight line from passing as that line's end. */
+static int nodes_match(int bits_a, int bits_b) {
+    for (int o = 0; o < ORIENT_COUNT; o++) {
+        int side = bits_a & ORIENT_END_BITS(o);
+        if (side != 0 && side == (bits_b & ORIENT_END_BITS(o))) return 1;
+    }
+    return 0;
+}
+
+/* Every node that a Ctrl+drag of the node at (node_x, node_y) moves, sorted by
+   compare_grid_points and without duplicates: the grabbed one plus the ends of
+   all other selected wires of the same orientation, on the same side.
+   extra_wire_id (-1 for none) counts as selected too. Returns 0 if no selected
+   wire ends at the grabbed node. out needs room for MAX_DRAG_ATTACHMENTS.
+   out_bits receives the grabbed node's end_bits. */
+static int collect_group_nodes(const App *app, int extra_wire_id, int node_x, int node_y, GridPoint *out,
+                               int *out_bits) {
+    static SelectedWireEnd ends[MAX_WIRES * 2];
+    const Circuit *circuit = &app->circuit;
+    int end_count = 0, grabbed_bits = 0;
+    for (int i = 0; i < circuit->wire_high_water; i++) {
+        const Wire *w = &circuit->wires[i];
+        if (!w->in_use || (!w->selected && i != extra_wire_id)) continue;
+        if (w->from_x == w->to_x && w->from_y == w->to_y) continue;
+        for (int end = 0; end < 2; end++) {
+            SelectedWireEnd *e = &ends[end_count++];
+            e->p.x = end == 0 ? w->from_x : w->to_x;
+            e->p.y = end == 0 ? w->from_y : w->to_y;
+            e->end_bit = selected_wire_end_bit(w, end);
+            if (e->p.x == node_x && e->p.y == node_y) grabbed_bits |= e->end_bit;
+        }
+    }
+    if (grabbed_bits == 0) return 0;
+
+    qsort(ends, end_count, sizeof(SelectedWireEnd), compare_selected_ends);
+    int count = 0;
+    for (int i = 0; i < end_count && count < MAX_DRAG_ATTACHMENTS;) {
+        GridPoint p = ends[i].p;
+        int bits = 0;
+        for (; i < end_count && compare_grid_points(&ends[i].p, &p) == 0; i++) bits |= ends[i].end_bit;
+        if (nodes_match(grabbed_bits, bits)) out[count++] = p;
+    }
+    *out_bits = grabbed_bits;
+    return count;
+}
+
+/* The unselected wire a Ctrl+click on the node at (node_x, node_y) adds to the
+   selection, -1 if every wire ending there is selected already. Where several
+   qualify, the one closest to the cursor (fx, fy) wins. */
+static int find_unselected_wire_at_node(App *app, float fx, float fy, int node_x, int node_y) {
+    const Circuit *circuit = &app->circuit;
+    int closest = circuit_find_wire_at(circuit, fx, fy, app_wire_hit_tolerance(app));
+    int found = -1;
+    for (int i = 0; i < circuit->wire_high_water; i++) {
+        const Wire *w = &circuit->wires[i];
+        if (!w->in_use || w->selected) continue;
+        if ((w->from_x != node_x || w->from_y != node_y) && (w->to_x != node_x || w->to_y != node_y)) continue;
+        if (i == closest) return i;
+        if (found < 0) found = i;
+    }
+    return found;
+}
+
+/* What a Ctrl+drag of the node at (node_x, node_y) moves, see
+   collect_group_nodes. An unselected wire ending there joins the group if none
+   of the selected ones does, or if only it has others to move along with;
+   *out_joining_id is that wire, or -1. Both the drag and its hover highlight
+   go through here, so they can't disagree. */
+static int find_wire_group(App *app, float fx, float fy, int node_x, int node_y, GridPoint *out, int *out_bits,
+                           int *out_joining_id) {
+    const Circuit *circuit = &app->circuit;
+    *out_joining_id = -1;
+    int count = collect_group_nodes(app, -1, node_x, node_y, out, out_bits);
+    if (count > 1) return count;
+    int first = find_unselected_wire_at_node(app, fx, fy, node_x, node_y);
+    if (first < 0) return count;
+
+    /* the wire closest to the cursor first, then any other one at this node */
+    for (int i = -1; i < circuit->wire_high_water; i++) {
+        int id = i < 0 ? first : i;
+        const Wire *w = &circuit->wires[id];
+        if (!w->in_use || w->selected || i == first) continue;
+        if ((w->from_x != node_x || w->from_y != node_y) && (w->to_x != node_x || w->to_y != node_y)) continue;
+        int joined = collect_group_nodes(app, id, node_x, node_y, out, out_bits);
+        if (joined > count) {
+            *out_joining_id = id;
+            count = joined;
+        }
+        if (count > 1) return count;
+    }
+    /* the attempts above left their own results in out */
+    return collect_group_nodes(app, *out_joining_id, node_x, node_y, out, out_bits);
+}
+
+/* Ctrl+drag of a node: extends all selected wires that share the grabbed
+   wire's orientation by the same offset, which is what makes lengthening a bus
+   one drag instead of one per wire. The grabbed wire becomes part of the
+   selection if it wasn't yet. Like in begin_wire_node_drag, whatever else is
+   connected at one of those nodes comes along. Returns 0, having changed
+   nothing, if there is no wire to drag. */
+static int begin_wire_group_drag(App *app, float fx, float fy, int node_x, int node_y, int gx, int gy) {
+    static GridPoint nodes[MAX_DRAG_ATTACHMENTS];
+    int grabbed_bits, joining_id;
+    int count = find_wire_group(app, fx, fy, node_x, node_y, nodes, &grabbed_bits, &joining_id);
+    if (count == 0) return 0;
+
+    /* a click without movement selects one wire: the one joining right here, or
+       else another unselected one at this node, see finish_drag */
+    app->drag_click_wire_id = joining_id < 0 ? find_unselected_wire_at_node(app, fx, fy, node_x, node_y) : -1;
+    if (joining_id >= 0) toggle_wire_selected(app, joining_id);
+
+    app->drag_kind = DRAG_WIRE_NODE;
+    app->drag_last_gx = app->drag_start_gx = gx;
+    app->drag_last_gy = app->drag_start_gy = gy;
+    app->drag_moved = 0;
+    app->drag_node_count = 0;
+    app->drag_node_via_count = 0;
+    app->drag_node_group = 1;
+    Circuit *circuit = &app->circuit;
+    for (int wi = 0; wi < circuit->wire_high_water; wi++) {
+        const Wire *w = &circuit->wires[wi];
+        if (!w->in_use) continue;
+        int first = app->drag_node_count;
+        for (int end = 0; end < 2 && app->drag_node_count < MAX_DRAG_ATTACHMENTS; end++) {
+            GridPoint p = { end == 0 ? w->from_x : w->to_x, end == 0 ? w->from_y : w->to_y };
+            if (bsearch(&p, nodes, count, sizeof(GridPoint), compare_grid_points) == NULL) continue;
+            int n = app->drag_node_count++;
+            app->drag_node_wire_id[n] = wi;
+            app->drag_node_wire_end[n] = end;
+            app->drag_node_lead[n] = count > 1 && w->selected && (selected_wire_end_bit(w, end) & grabbed_bits) != 0;
+        }
+        /* moving at both ends, it keeps its length and can't limit the drag */
+        if (app->drag_node_count - first == 2) app->drag_node_lead[first] = app->drag_node_lead[first + 1] = 0;
+    }
+    for (int vi = 0; vi < circuit->via_high_water && app->drag_node_via_count < MAX_DRAG_ATTACHMENTS; vi++) {
+        const Via *v = &circuit->vias[vi];
+        GridPoint p = { v->x, v->y };
+        if (!v->in_use || bsearch(&p, nodes, count, sizeof(GridPoint), compare_grid_points) == NULL) continue;
+        app->drag_node_via_id[app->drag_node_via_count++] = vi;
+    }
+    return 1;
+}
+
+/* Shortens a group drag's offset from its start (*dx, *dy) until no wire of
+   the group is shrunk to nothing or flipped over its fixed end, so the
+   shortest one stops the whole group instead of vanishing. Only ever reduces
+   an offset component that points against a wire, so it terminates. */
+static void clamp_group_offset(const App *app, int *dx, int *dy) {
+    int applied_x = app->drag_last_gx - app->drag_start_gx;
+    int applied_y = app->drag_last_gy - app->drag_start_gy;
+    int reduced = 1;
+    while (reduced) {
+        reduced = 0;
+        for (int i = 0; i < app->drag_node_count; i++) {
+            if (!app->drag_node_lead[i]) continue;
+            const Wire *w = &app->circuit.wires[app->drag_node_wire_id[i]];
+            int sign = app->drag_node_wire_end[i] == 0 ? -1 : 1;
+            /* fixed end to dragged end, as it was when the drag started */
+            int len_x = sign * (w->to_x - w->from_x) - applied_x;
+            int len_y = sign * (w->to_y - w->from_y) - applied_y;
+            while ((long long)(len_x + *dx) * len_x + (long long)(len_y + *dy) * len_y <= 0) {
+                int against_x = (*dx > 0) != (len_x > 0) && len_x != 0 ? abs(*dx) : 0;
+                int against_y = (*dy > 0) != (len_y > 0) && len_y != 0 ? abs(*dy) : 0;
+                if (against_x >= against_y) *dx += *dx > 0 ? -1 : 1;
+                else *dy += *dy > 0 ? -1 : 1;
+                reduced = 1;
+            }
+        }
+    }
+}
+
 static void begin_marquee_select(App *app, int mx, int my) {
     clear_selection(app);
     app->marquee_active = 1;
@@ -1708,6 +1924,7 @@ static void handle_left_click(App *app, int mx, int my, int gx, int gy, float fx
        body sitting under it. */
     int node_x, node_y;
     if (find_wire_node_at(app, fx, fy, &node_x, &node_y)) {
+        if (ctrl_held && begin_wire_group_drag(app, fx, fy, node_x, node_y, gx, gy)) return;
         begin_wire_node_drag(app, node_x, node_y, gx, gy);
         return;
     }
@@ -1779,15 +1996,20 @@ static void handle_left_click(App *app, int mx, int my, int gx, int gy, float fx
 /* Mirrors handle_left_click's TOOL_SELECT order: everything it checks before
    node-picking also hides the node here, so the highlight never promises a
    grab that a click wouldn't perform. */
-int app_active_wire_node(App *app, int mx, int my, int *out_x, int *out_y) {
+int app_active_wire_nodes(App *app, int mx, int my, GridPoint *out) {
     if (app->drag_kind == DRAG_WIRE_NODE) {
-        if (app->drag_node_count == 0) return 0;
-        const Wire *w = &app->circuit.wires[app->drag_node_wire_id[0]];
-        if (!w->in_use) return 0;
-        int at_from = app->drag_node_wire_end[0] == 0;
-        *out_x = at_from ? w->from_x : w->to_x;
-        *out_y = at_from ? w->from_y : w->to_y;
-        return 1;
+        /* without a group all of them are at the same point */
+        int wanted = app->drag_node_group ? app->drag_node_count : 1;
+        int count = 0;
+        for (int i = 0; i < app->drag_node_count && i < wanted; i++) {
+            const Wire *w = &app->circuit.wires[app->drag_node_wire_id[i]];
+            if (!w->in_use) continue;
+            int at_from = app->drag_node_wire_end[i] == 0;
+            out[count].x = at_from ? w->from_x : w->to_x;
+            out[count].y = at_from ? w->from_y : w->to_y;
+            count++;
+        }
+        return count;
     }
 
     if (app->active_tool != TOOL_SELECT || app->pasting || app->drag_kind != DRAG_NONE || app->marquee_active) return 0;
@@ -1804,7 +2026,15 @@ int app_active_wire_node(App *app, int mx, int my, int *out_x, int *out_y) {
     }
     float fx, fy;
     camera_screen_to_grid_f(&app->camera, mx, my, &fx, &fy);
-    return find_wire_node_at(app, fx, fy, out_x, out_y);
+    if (!find_wire_node_at(app, fx, fy, &out[0].x, &out[0].y)) return 0;
+    if (SDL_GetModState() & KMOD_CTRL) {
+        GridPoint node = out[0];
+        int bits, joining_id;
+        int count = find_wire_group(app, fx, fy, node.x, node.y, out, &bits, &joining_id);
+        if (count > 0) return count;
+        out[0] = node;
+    }
+    return 1;
 }
 
 static void finish_wire(App *app, int gx, int gy) {
@@ -1834,6 +2064,11 @@ static void finish_drag(App *app) {
         else if (app->drag_click_wire_id >= 0) select_wire(app, app->drag_click_wire_id);
         else if (app->drag_click_section_id >= 0) select_section(app, app->drag_click_section_id);
         else if (app->drag_click_text_label_id >= 0) select_text_label(app, app->drag_click_text_label_id);
+    }
+    /* Ctrl+click on a node of the current group, without dragging it: adds the
+       unselected wire that also ends there, e.g. at the corner of a bus */
+    if (app->drag_kind == DRAG_WIRE_NODE && app->drag_node_group && !app->drag_moved && app->drag_click_wire_id >= 0) {
+        toggle_wire_selected(app, app->drag_click_wire_id);
     }
     clear_wire_node_marks(app);
     app->drag_kind = DRAG_NONE;
@@ -2029,6 +2264,14 @@ void app_handle_event(App *app, const SDL_Event *event) {
                 camera_screen_to_grid(&app->camera, mmx, mmy, &gx, &gy);
                 int dx = gx - app->drag_last_gx;
                 int dy = gy - app->drag_last_gy;
+                if (app->drag_kind == DRAG_WIRE_NODE && app->drag_node_group) {
+                    int total_x = gx - app->drag_start_gx, total_y = gy - app->drag_start_gy;
+                    clamp_group_offset(app, &total_x, &total_y);
+                    gx = app->drag_start_gx + total_x;
+                    gy = app->drag_start_gy + total_y;
+                    dx = gx - app->drag_last_gx;
+                    dy = gy - app->drag_last_gy;
+                }
                 if (dx != 0 || dy != 0) {
                     app->drag_last_gx = gx;
                     app->drag_last_gy = gy;

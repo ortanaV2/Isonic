@@ -83,6 +83,11 @@ independent of any schematic file.
 
 - **Left click** — tool-dependent: place/draw with the active tool, or
   select/drag in Select mode
+- **Ctrl + drag a wire end** — extend or shorten that wire together with every
+  selected wire of the same orientation, by the same amount and at the same
+  side (e.g. all right ends of a horizontal bus)
+- **Ctrl + click** — add an item to the selection or remove it again; on a wire
+  end it only adds
 - **Right click** — delete whatever's under the cursor
 - **Middle mouse drag** — pan the camera
 - **Mouse wheel** — zoom (centered on the cursor)

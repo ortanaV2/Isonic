@@ -179,6 +179,7 @@ typedef struct {
        point); see DragKind above */
     DragKind drag_kind;
     int drag_last_gx, drag_last_gy; /* previous frame's cursor grid cell, for computing per-frame deltas */
+    int drag_start_gx, drag_start_gy; /* cursor grid cell at drag-start, only for a drag_node_group drag */
     int drag_wire_id;               /* which wire, only for DRAG_WIRE_BODY */
 
     /* DRAG_SELECTION: which single component/wire/section/text label was
@@ -187,7 +188,9 @@ typedef struct {
        an item that happens to be part of a bigger existing selection should
        still collapse the selection down to just that one item, same as
        clicking any other unselected item always has - only an actual drag
-       should preserve and move the whole group. See finish_drag. */
+       should preserve and move the whole group. See finish_drag. A
+       drag_node_group drag uses drag_click_wire_id and drag_moved too: there
+       it's the wire a click without movement adds to the selection, or -1. */
     int drag_click_component_id, drag_click_wire_id, drag_click_section_id, drag_click_text_label_id;
     int drag_moved;
 
@@ -218,6 +221,14 @@ typedef struct {
     int drag_node_wire_id[MAX_DRAG_ATTACHMENTS];
     int drag_node_wire_end[MAX_DRAG_ATTACHMENTS];
     int drag_node_count;
+
+    /* 1 while a Ctrl+drag moves the matching ends of all selected wires (see
+       collect_group_nodes in input_handler.c), not just the grabbed node.
+       drag_node_* above then holds every endpoint at any of those nodes, and
+       drag_node_lead marks the ones that belong to the group itself rather
+       than to something merely attached there; none if only one node moves. */
+    int drag_node_group;
+    unsigned char drag_node_lead[MAX_DRAG_ATTACHMENTS];
 
     /* any via sitting exactly at the grabbed node moves along with it too -
        see begin_wire_node_drag/DRAG_WIRE_NODE in input_handler.c */
@@ -391,10 +402,12 @@ static inline void app_get_mouse_state(const App *app, int *out_x, int *out_y) {
 /* Defined in input_handler.c */
 void app_handle_event(App *app, const SDL_Event *event);
 
-/* The wire node (endpoint/junction) being dragged right now, or else the one
-   a Select-mode click at (mx, my) would grab. Returns 0 if there is none.
+/* The wire nodes (endpoints/junctions) being dragged right now, or else the
+   ones a Select-mode click at (mx, my) would grab - more than one only for a
+   Ctrl+drag of several selected wires. Returns how many were written to out,
+   which needs room for MAX_DRAG_ATTACHMENTS; the same point can appear twice.
    Defined in input_handler.c. */
-int app_active_wire_node(App *app, int mx, int my, int *out_x, int *out_y);
+int app_active_wire_nodes(App *app, int mx, int my, GridPoint *out);
 
 void app_update(App *app);
 /* Draws one frame onto whatever render target is currently bound. Does not
