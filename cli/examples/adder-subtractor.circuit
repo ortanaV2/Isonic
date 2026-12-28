@@ -1,0 +1,49 @@
+title Adder-Subtractor-Module
+
+ic U1 SN74HC86N
+ic U2 SN74HC86N
+ic U3 CD74HC283E
+ic U4 CD74HC283E
+ic U5 SN74HC244N
+
+control SUB "ADD/SUB-Mode"
+control WE "Write-Enable"
+wire X 8              # B, inverted for a subtraction
+wire S 8
+wire C                # carry between the adders
+bus Y 8 "Main-Bus"
+input A 8 "Input-A"
+input B 8 "Input-B"
+
+connect SUB U1.1A U1.2A U1.3A U1.4A U2.1A U2.2A U2.3A U2.4A U3.C0
+connect B U1.1B U1.2B U1.3B U1.4B U2.1B U2.2B U2.3B U2.4B
+connect X U1.1Y U1.2Y U1.3Y U1.4Y U2.1Y U2.2Y U2.3Y U2.4Y
+connect X U3.B1 U3.B2 U3.B3 U3.B4 U4.B1 U4.B2 U4.B3 U4.B4
+connect A U3.A1 U3.A2 U3.A3 U3.A4 U4.A1 U4.A2 U4.A3 U4.A4
+connect S U3.S1 U3.S2 U3.S3 U3.S4 U4.S1 U4.S2 U4.S3 U4.S4
+connect S U5.1A1 U5.1A2 U5.1A3 U5.1A4 U5.2A1 U5.2A2 U5.2A3 U5.2A4
+connect C U3.C4 U4.C0
+connect Y U5.1Y1 U5.1Y2 U5.1Y3 U5.1Y4 U5.2Y1 U5.2Y2 U5.2Y3 U5.2Y4
+connect WE U5.1G U5.2G
+
+test add
+  set WE = 0, SUB = 0
+  loop A 0 255
+    loop B 0 255
+      expect Y == A + B & 0xFF
+    end
+  end
+
+test subtract
+  set WE = 0, SUB = 1
+  loop A 0 255
+    loop B 0 255
+      expect Y == A - B & 0xFF
+    end
+  end
+
+test off the bus
+  set WE = 1
+  loop A 0 255
+    expect Y is Z
+  end

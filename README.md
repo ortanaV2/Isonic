@@ -77,6 +77,10 @@ mingw32-make
 Produces `isonic.exe`. `make run` builds and launches it, `make clean` removes
 build artifacts.
 
+`mingw32-make cli` builds `isonic-cli`, a command line tool that places, wires and
+checks schematics from a text description. It is meant for scripts and AI
+assistants, see [cli/README.md](cli/README.md).
+
 ## Files
 
 Schematics save as `.isonic` files — a plain-text, versioned `key=value`

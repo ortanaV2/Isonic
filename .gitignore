@@ -1,6 +1,7 @@
 # Build artifacts
 *.o
 *.exe
+/isonic-cli
 *.out
 *.obj
 *.a

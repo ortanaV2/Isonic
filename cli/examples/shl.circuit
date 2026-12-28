@@ -1,0 +1,26 @@
+# Shift left by one bit: bit 7 drops out, bit 0 becomes 0.
+title SHL-Module
+
+ic U1 SN74HC244N
+
+control WE "Write-Enable (active-low)"
+bus Y 8 "Main-Bus"
+input A 8 "Input-A"
+
+connect A[0..6] U1.1A2 U1.1A3 U1.1A4 U1.2A1 U1.2A2 U1.2A3 U1.2A4
+unused A[7]
+connect GND U1.1A1
+connect Y U1.1Y1 U1.1Y2 U1.1Y3 U1.1Y4 U1.2Y1 U1.2Y2 U1.2Y3 U1.2Y4
+connect WE U1.1G U1.2G
+
+test all inputs
+  set WE = 0
+  loop A 0 255
+    expect Y == A << 1 & 0xFF
+  end
+
+test off the bus
+  set WE = 1
+  loop A 0 255
+    expect Y is Z
+  end

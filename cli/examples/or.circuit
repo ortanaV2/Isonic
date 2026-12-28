@@ -1,0 +1,32 @@
+title OR-Gate-Module
+
+ic U1 SN74HC32N
+ic U2 SN74HC32N
+ic U3 SN74HC244N
+
+control WE "Write-Enable (active-low)"
+wire R 8
+bus Y 8 "Main-Bus"
+input A 8 "Input-A"
+input B 8 "Input-B"
+
+connect A U1.1A U1.2A U1.3A U1.4A U2.1A U2.2A U2.3A U2.4A
+connect B U1.1B U1.2B U1.3B U1.4B U2.1B U2.2B U2.3B U2.4B
+connect R U1.1Y U1.2Y U1.3Y U1.4Y U2.1Y U2.2Y U2.3Y U2.4Y
+connect R U3.1A1 U3.1A2 U3.1A3 U3.1A4 U3.2A1 U3.2A2 U3.2A3 U3.2A4
+connect Y U3.1Y1 U3.1Y2 U3.1Y3 U3.1Y4 U3.2Y1 U3.2Y2 U3.2Y3 U3.2Y4
+connect WE U3.1G U3.2G
+
+test all inputs
+  set WE = 0
+  loop A 0 255
+    loop B 0 255
+      expect Y == A | B
+    end
+  end
+
+test off the bus
+  set WE = 1
+  loop A 0 255
+    expect Y is Z
+  end

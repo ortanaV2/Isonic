@@ -1,0 +1,61 @@
+# 8-bit program counter: counts, jumps to an address from the main bus and puts
+# its value on the main bus.
+title Program-Counter
+
+ic U1 SN74HC163N      # bits 0 to 3
+ic U2 SN74HC163N      # bits 4 to 7
+ic U3 SN74HC244N
+
+control CLK "Clock"
+control CLR "Reset (active-low)"
+control LOAD "Jump (active-low)"
+control EN "Count-Enable"
+control OE "Output-Enable (active-low)"
+wire Q 8
+wire C                # U1 is at 15, so U2 counts, too
+bus D 8 "Main-Bus"
+
+connect CLK U1.CLK U2.CLK
+connect CLR U1.CLR U2.CLR
+connect LOAD U1.LOAD U2.LOAD
+connect EN U1.ENP U1.ENT U2.ENP
+connect C U1.RCO U2.ENT
+connect D U1.A U1.B U1.C U1.D U2.A U2.B U2.C U2.D
+connect Q U1.QA U1.QB U1.QC U1.QD U2.QA U2.QB U2.QC U2.QD
+connect Q U3.1A1 U3.1A2 U3.1A3 U3.1A4 U3.2A1 U3.2A2 U3.2A3 U3.2A4
+connect D U3.1Y1 U3.1Y2 U3.1Y3 U3.1Y4 U3.2Y1 U3.2Y2 U3.2Y3 U3.2Y4
+connect OE U3.1G U3.2G
+
+test reset and count
+  set CLK = 0, CLR = 0, LOAD = 1, EN = 1, OE = 0
+  pulse CLK
+  expect D == 0
+  set CLR = 1
+  loop i 1 600
+    pulse CLK
+    expect D == i & 0xFF
+  end
+
+test hold
+  set CLK = 0, CLR = 0, LOAD = 1, EN = 0, OE = 0
+  pulse CLK
+  set CLR = 1
+  loop i 1 20
+    pulse CLK
+    expect D == 0
+  end
+
+test jump to every address and go on
+  set CLK = 0, CLR = 1, LOAD = 1, EN = 1, OE = 1
+  loop i 0 255
+    set OE = 1
+    set D = i, LOAD = 0
+    pulse CLK
+    set LOAD = 1
+    release D
+    expect D is Z
+    set OE = 0
+    expect D == i
+    pulse CLK
+    expect D == i + 1 & 0xFF
+  end

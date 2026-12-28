@@ -1,0 +1,28 @@
+title NOT-Gate-Module
+
+ic U1 SN74HC540N
+ic U2 SN74HC244N
+
+control WE "Write-Enable (active-low)"
+wire R 8
+bus Y 8 "Main-Bus"
+input A 8 "Input-A"
+
+connect GND U1.OE1 U1.OE2
+connect A U1.A1 U1.A2 U1.A3 U1.A4 U1.A5 U1.A6 U1.A7 U1.A8
+connect R U1.Y1 U1.Y2 U1.Y3 U1.Y4 U1.Y5 U1.Y6 U1.Y7 U1.Y8
+connect R U2.1A1 U2.1A2 U2.1A3 U2.1A4 U2.2A1 U2.2A2 U2.2A3 U2.2A4
+connect Y U2.1Y1 U2.1Y2 U2.1Y3 U2.1Y4 U2.2Y1 U2.2Y2 U2.2Y3 U2.2Y4
+connect WE U2.1G U2.2G
+
+test all inputs
+  set WE = 0
+  loop A 0 255
+    expect Y == ~A & 0xFF
+  end
+
+test off the bus
+  set WE = 1
+  loop A 0 255
+    expect Y is Z
+  end

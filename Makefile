@@ -12,7 +12,13 @@ OBJ := $(SRC:.c=.o)
 # assets/app.rc. Requires assets/icon.ico to exist; add it before building.
 ICON_OBJ := assets/app_icon.o
 
-.PHONY: all clean run
+# Command line tool that builds and checks schematics, see cli/README.md. Only
+# needs a C compiler: no window, no SDL, any OS.
+CLI := isonic-cli
+CLI_SRC := $(wildcard cli/*.c) $(wildcard src/ics/*.c) $(addprefix src/, camera.c circuit.c component.c diagnostics.c \
+	ic_memory.c ic_registry.c ic_timing.c kv_parser.c schematic_io.c sim.c)
+
+.PHONY: all clean run cli
 
 all: $(TARGET)
 
@@ -28,5 +34,8 @@ $(ICON_OBJ): assets/app.rc assets/icon.ico
 run: all
 	./$(TARGET)
 
+cli:
+	$(CC) -std=c11 -Wall -Wextra -O2 -Icli/compat $(CLI_SRC) -o $(CLI) -lm
+
 clean:
-	rm -f $(OBJ) $(ICON_OBJ) $(TARGET)
+	rm -f $(OBJ) $(ICON_OBJ) $(TARGET) $(CLI) $(CLI).exe
